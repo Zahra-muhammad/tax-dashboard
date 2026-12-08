@@ -1,0 +1,42 @@
+# dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# env files: secrets live in .env.local and are never committed
+.env
+.env*.local
+!.env.example
+
+# Supabase local
+supabase/.temp/
+supabase/.branches/
+
+# tests
+coverage/
+playwright-report/
+test-results/
+blob-report/
+
+# Vercel
+.vercel/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+
+# FinApt's source documents hold internal business data: keep them out of git
+docs/*.xlsx
+docs/*.docx
+docs/*.pdf
+# the review workbooks for the tax team and their answers (user's decision, 8 Dec 2026)
+docs/review/*.xlsx
+
+# the original calculator upload, with its own git history: the app's copy is lib/calculator/
+uae-ct-calculator-FIXED (6)/

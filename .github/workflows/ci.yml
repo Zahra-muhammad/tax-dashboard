@@ -1,0 +1,78 @@
+name: CI
+
+# Runs on every push. Nothing is "done" while this is red.
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Type-check, lint, unit and database tests, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx next typegen
+      - run: npm run typecheck
+      - run: npm run lint
+      # pure tax logic + the real migrations on an in-process Postgres (RLS, triggers, seed)
+      - run: npm test
+      - run: npm run build
+      # no secret may reach the files the browser downloads
+      - run: npm run test:bundle
+
+  e2e:
+    name: Live RLS and end-to-end tests (local Supabase)
+    runs-on: ubuntu-latest
+    needs: checks
+    env:
+      EMAIL_LIVE: "false"
+      APP_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Starts Supabase in Docker and applies supabase/migrations
+      - run: npx supabase start
+      - name: Write .env.local from the local Supabase
+        run: |
+          npx supabase status -o env \
+            --override-name api.url=NEXT_PUBLIC_SUPABASE_URL \
+            --override-name auth.anon_key=NEXT_PUBLIC_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=SUPABASE_SERVICE_ROLE_KEY \
+            --override-name db.url=SUPABASE_DB_URL > .env.local
+          echo "EMAIL_LIVE=false" >> .env.local
+          echo "APP_URL=http://localhost:3000" >> .env.local
+          grep -c "=" .env.local
+      # the daily job's limited role gets a throwaway password for this CI run only
+      - name: Switch on the finapt_jobs role
+        run: |
+          JOBS_PW="ci-$(openssl rand -hex 16)"
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -c "alter role finapt_jobs with login password '$JOBS_PW'"
+          echo "JOBS_DB_URL=postgresql://finapt_jobs:$JOBS_PW@127.0.0.1:54322/postgres" >> .env.local
+      # the local Supabase is a test project: seed and the tests refuse anything else
+      - run: echo local | npm run project:mark-test
+      - run: npm run seed
+      - run: npm run test:rls
+      - run: npm run jobs:run
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run test:bundle
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7

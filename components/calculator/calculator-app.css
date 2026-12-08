@@ -1,0 +1,138 @@
+/*
+ * FinApt additions to the calculator's stylesheet (Phase 8): fitting it into the app shell,
+ * and the parts the calculator didn't have (versions, review, reasons, "from client record").
+ * Same layer as calculator.css, so the app's utilities and yellow boxes still win.
+ */
+@layer calculator {
+  /* the sticky header sits below the app's own top bars (demo banner 30px; phone header 56px) */
+  .calc {
+    --calc-top: 0px;
+  }
+  body:has([data-testid='demo-banner']) .calc {
+    --calc-top: 30px;
+  }
+  @media (max-width: 1023.98px) {
+    .calc {
+      --calc-top: 56px;
+    }
+    body:has([data-testid='demo-banner']) .calc {
+      --calc-top: 86px;
+    }
+  }
+  html:has(.calc) {
+    scroll-padding-top: 200px;
+  }
+
+  /* inside the app's white panel: no second page width or side padding */
+  .calc .header-inner,
+  .calc .nav-inner,
+  .calc .banner,
+  .calc .calc-main {
+    max-width: none;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .calc .header-inner {
+    padding-top: 4px;
+  }
+  .calc .calc-main {
+    padding-bottom: 40px;
+  }
+
+  /* read-only: the whole calculator is one disabled fieldset */
+  .calc .calc-lock {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .calc .pill.record {
+    background: #e7f8f6;
+    color: #0e8a7b;
+  }
+  .calc .reason-input {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+  }
+  .calc .stored-docs {
+    margin: 12px 0 0;
+    color: var(--muted);
+  }
+
+  .calc .review-bar {
+    margin-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 18px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+  }
+  .calc .review-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+  }
+  .calc .review-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .calc .review-note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .calc .review-comment {
+    margin: 0;
+    padding: 9px 14px;
+    color: var(--banner-fg);
+    background: var(--banner-bg);
+    border: 1px solid var(--banner-border);
+    border-radius: var(--radius-box);
+  }
+  .calc .review-return {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-box);
+  }
+  .calc .review-return textarea {
+    width: 100%;
+  }
+  .calc .review-missing {
+    padding: 10px 14px;
+    color: var(--high-fg);
+    background: var(--high-bg);
+    border-radius: var(--radius-box);
+  }
+  .calc .review-missing ul {
+    margin: 6px 0 0;
+    padding-left: 18px;
+  }
+  .calc .review-missing a {
+    color: inherit;
+    font-weight: 600;
+  }
+  .calc .review-rules {
+    margin: 0;
+    padding: 9px 14px;
+    background: var(--need-bg);
+    border: 1px solid var(--need-border);
+    border-radius: var(--radius-box);
+  }
+  .calc .calc-pad {
+    margin-top: 14px;
+  }
+}

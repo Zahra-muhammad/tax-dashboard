@@ -1,0 +1,171 @@
+/** Phase 2: clients. Needs .env.local and `npm run seed`. */
+import { expect, test } from "@playwright/test";
+import * as XLSX from "xlsx";
+import { fakeTrn, logIn, supabaseConfigured, TINY_PDF } from "./helpers";
+import { createTestClient, testAdmin, testName } from "./test-data";
+
+test.skip(!supabaseConfigured, "Supabase is not configured in .env.local");
+
+test("add a client with Emirates ID, passport, MOA and AOA", async ({ page }) => {
+  await logIn(page, "staff1");
+  const name = testName("E2E Trading LLC");
+  await page.goto("/clients/new");
+  await page.getByLabel("Legal name").fill(name);
+  await page.getByLabel("Trade licence expiry").fill("2027-06-30");
+  await page.getByRole("tab", { name: "Identity" }).click();
+  await page.getByLabel("Emirates ID number").fill("784-1990-1234567-1");
+  await page.getByLabel("Emirates ID expiry").fill("2028-01-31");
+  await page.getByLabel("Passport number").fill("N7654321");
+  const pdf = { mimeType: "application/pdf", buffer: TINY_PDF };
+  await page.getByLabel("Emirates ID copy").setInputFiles({ name: "eid.pdf", ...pdf });
+  await page.getByLabel("Passport copy").setInputFiles({ name: "passport.pdf", ...pdf });
+  await page.getByLabel("MOA (Memorandum of Association)").setInputFiles({ name: "moa.pdf", ...pdf });
+  await page.getByLabel("AOA (Articles of Association)").setInputFiles({ name: "aoa.pdf", ...pdf });
+  await page.getByRole("tab", { name: "Tax" }).click();
+  await page.getByLabel("Corporate Tax TRN").fill(fakeTrn());
+  await page.getByRole("button", { name: "Add client" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(name, { timeout: 30_000 });
+  // masked in Details and in "What changed"; the full number appears nowhere on the page
+  await expect(page.getByText("784-****-****-71").first()).toBeVisible();
+  await expect(page.getByText("1234567")).toHaveCount(0);
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  for (const doc of ["Emirates ID", "Passport", "MOA", "AOA"]) {
+    await expect(page.getByRole("link", { name: doc, exact: true })).toBeVisible();
+  }
+});
+
+test("upload a document with an expiry date", async ({ page }) => {
+  const client = await createTestClient("Document Upload LLC");
+  await logIn(page, "staff1");
+  await page.goto(`/clients/${client.id}`);
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  await page.getByLabel("Document type").selectOption("Trade License");
+  await page.getByLabel("Expiry date (if it has one)").fill("2027-12-31");
+  await page.getByLabel("File").setInputFiles({ name: "licence-2027.pdf", mimeType: "application/pdf", buffer: TINY_PDF });
+  await page.getByRole("button", { name: "Upload" }).click();
+  await expect(page.getByText("Uploaded.")).toBeVisible();
+  await expect(page.getByText("Expires 31 Dec 2027").first()).toBeVisible();
+});
+
+test("import from Excel catches a duplicate TRN", async ({ page }) => {
+  await logIn(page, "staff1");
+  const dupTrn = "101200000000001"; // belongs to a demo client
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.aoa_to_sheet([
+      ["CLIENT NAME", "CLIENT TYPE", "TAX TREATMENT", "TAX YEAR", "CT TRN"],
+      [testName("Import LLC"), "JURIDICAL PERSON", "SBR", "JAN - DEC", fakeTrn()],
+      ["Copy Of Al Noor LLC", "JURIDICAL PERSON", "SBR", "JAN - DEC", dupTrn],
+    ]),
+    "CTR TY 24",
+  );
+  const bytes = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+  await page.goto("/clients/import");
+  await page.getByLabel("Excel file").setInputFiles({ name: "Client_Record.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: bytes });
+  await page.getByRole("button", { name: "Read the file" }).click();
+  await page.getByRole("button", { name: "Preview" }).click();
+  await expect(page.getByText(/already belongs to/)).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Import Copy Of Al Noor LLC" })).toBeDisabled();
+  await page.getByRole("button", { name: /Import 1 clients/ }).click();
+  await expect(page.getByText("1 clients imported.")).toBeVisible();
+});
+
+test("export the client list to Excel", async ({ page }) => {
+  await logIn(page, "staff2");
+  await page.goto("/clients");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export to Excel" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^finapt-clients-\d{4}-\d{2}-\d{2}\.xlsx$/);
+});
+
+test("the Admin exports everything held about one client (data request); Staff can't", async ({ browser }) => {
+  const client = await createTestClient("Data Request LLC", { address: "Office 3, Business Bay, Dubai, UAE" });
+  const admin = await (await browser.newContext()).newPage();
+  await logIn(admin, "admin");
+  const res = await admin.request.get(`/api/clients/${client.id}/export`);
+  expect(res.status()).toBe(200);
+  const wb = XLSX.read(await res.body(), { type: "buffer" });
+  expect(wb.SheetNames).toEqual(["Client", "Identity", "Contacts", "Documents", "Communication", "Tasks", "Proposals", "Invoices", "Payments"]);
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets.Client as XLSX.WorkSheet);
+  expect(rows[0]?.legal_name).toBe(client.name);
+  await admin.context().close();
+
+  const staff = await (await browser.newContext()).newPage();
+  await logIn(staff, "staff1");
+  expect((await staff.request.get(`/api/clients/${client.id}/export`)).status()).toBe(403);
+  await staff.context().close();
+});
+
+test("add a client with its services: the plan sets up the tasks and the repeating CT return", async ({ page }) => {
+  await logIn(page, "staff1");
+  const name = testName("Plan Trading LLC");
+  await page.goto("/clients/new");
+  await page.getByLabel("Legal name").fill(name);
+  await page.getByRole("tab", { name: "Tax" }).click();
+  await page.getByLabel("Financial year end: month").selectOption("3");
+  await page.getByLabel("Financial year end: day").fill("31");
+  await page.getByRole("tab", { name: "Services & plan" }).click();
+
+  // Pillar Two is on hold: it is listed but can't be ticked
+  await expect(page.getByRole("checkbox", { name: "P2-4.1 Pillar Two Applicability Assessment" })).toBeDisabled();
+  await page.getByRole("checkbox", { name: "CT-1.4 Corporate Tax Return Preparation & Filing" }).check();
+  await page.getByRole("checkbox", { name: "CT-1.1 Corporate Tax Registration" }).check();
+  const incorporation = page.getByLabel("Date of incorporation");
+  await expect(incorporation).toHaveAttribute("data-empty", "true"); // yellow until answered
+  await incorporation.fill("2026-11-20");
+  // the plan, before saving: 3 months after incorporation (a date that doesn't depend on today)
+  const plan = page.getByRole("complementary", { name: "The plan" });
+  await expect(plan.getByText("20 Feb 2027")).toBeVisible();
+  await expect(plan.getByText("CT Return Preparation & Filing, every financial year")).toBeVisible();
+  await page.getByRole("button", { name: "Add client" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(name, { timeout: 30_000 });
+  await expect(page.getByText(/Plan set up:/)).toBeVisible();
+  const db = testAdmin();
+  const { data: client } = await db.from("clients").select("id").eq("legal_name", name).single();
+  const { data: repeats } = await db.from("recurrences").select("frequency, service:services(code)").eq("client_id", client?.id);
+  expect(repeats).toEqual([{ frequency: "yearly", service: { code: "CT-1.4" } }]);
+  const { data: registration } = await db.from("tasks").select("event_date, legal_deadline, service:services!tasks_service_id_fkey!inner(code)").eq("client_id", client?.id).eq("service.code", "CT-1.1").single();
+  expect(registration).toMatchObject({ event_date: "2026-11-20", legal_deadline: "2027-02-20" });
+});
+
+test("'Send a proposal first' opens the proposal builder with the services ticked", async ({ page }) => {
+  await logIn(page, "staff1");
+  const name = testName("Plan Proposal LLC");
+  await page.goto("/clients/new");
+  await page.getByLabel("Legal name").fill(name);
+  await page.getByRole("tab", { name: "Services & plan" }).click();
+  await page.getByRole("radio", { name: /Send a proposal first/ }).check();
+  await page.getByRole("checkbox", { name: "VAT-2.1 VAT Registration" }).check();
+  await page.getByRole("checkbox", { name: "TP-3.1 TP Benchmarking Report" }).check();
+  await expect(page.getByText("Nothing is created until the client accepts the proposal.")).toBeVisible();
+  await page.getByRole("button", { name: "Add client" }).click();
+
+  await expect(page).toHaveURL(/\/proposals\/new\?client=/, { timeout: 30_000 });
+  await expect(page.getByText("Client added. The services you ticked are below")).toBeVisible();
+  await expect(page.getByLabel("Client", { exact: true })).toHaveValue(new URL(page.url()).searchParams.get("client") ?? "");
+  await expect(page.getByRole("checkbox", { name: "VAT-2.1 VAT Registration" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "TP-3.1 TP Benchmarking Report" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "CT-1.4 Corporate Tax Return Preparation & Filing" })).not.toBeChecked();
+  // nothing was set up for the client yet
+  const db = testAdmin();
+  const { data: client } = await db.from("clients").select("id").eq("legal_name", name).single();
+  const { count } = await db.from("tasks").select("id", { count: "exact", head: true }).eq("client_id", client?.id);
+  expect(count).toBe(0);
+});
+
+test("fields that still need an answer are yellow until they are filled in", async ({ page }) => {
+  await logIn(page, "staff1");
+  await page.goto("/clients/new");
+  const name = page.getByLabel("Legal name");
+  const yellow = "rgb(255, 247, 209)"; // --color-yellow-bg
+  await expect(name).toHaveAttribute("data-empty", "true");
+  await expect(name).toHaveCSS("background-color", yellow);
+  await name.fill("Yellow Box Check LLC");
+  await expect(name).toHaveAttribute("data-empty", "false");
+  await expect(name).not.toHaveCSS("background-color", yellow);
+  await name.fill("");
+  await expect(name).toHaveAttribute("data-empty", "true");
+  // nothing is saved by this test
+});

@@ -1,0 +1,28 @@
+{
+  // The calculator engine is copied unchanged from calculator/src/engine, so it is
+  // checked with the calculator's own settings (noUncheckedIndexedAccess off).
+  // The rest of the app keeps the stricter root tsconfig.json.
+  // `npm run typecheck` runs both (scripts/typecheck.mjs).
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2021", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "forceConsistentCasingInFileNames": true,
+    "useDefineForClassFields": true,
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["engine", "store", "pdfjs-worker.d.ts", "../../tests/calculator"]
+}

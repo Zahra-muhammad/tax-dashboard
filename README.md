@@ -1,0 +1,274 @@
+# FinApt Tax: admin panel
+
+The FinApt Group Tax Department's internal app. It replaces the Excel tracker as the one place for clients, tasks, deadlines, proposals, payments and the team.
+
+- **Staff only.** Roles: Admin, Head of department, Staff. Clients never log in; they only receive emails.
+- **Built with:** Next.js 16 (App Router), TypeScript (strict), Tailwind CSS 4, Supabase (Postgres, Auth, Storage, Row Level Security), Zod, Vitest, Playwright.
+- **The full brief:** [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md). Work goes phase by phase.
+
+## Preview without Supabase
+
+To look around before connecting anything, run `npm install` and `npm run dev`, then open http://localhost:3000. While `.env.local` has no Supabase details, the app opens in **preview mode**:
+
+- **Dashboard, My Work, Tasks and Clients** show the fake demo data (the same 40 clients as `npm run seed`). Other pages say "Not in the preview yet".
+- The data lives in memory only: a real Postgres (PGlite) runs the same migrations inside `npm run dev`. Nothing is saved or sent, and no keys are needed.
+- The first page takes about 10 seconds while that database is built; after that pages are quick. Restarting `npm run dev` starts it fresh.
+- Use **View as** in the blue bar at the top to switch between the Admin, Head of department and Staff views.
+- Preview mode never runs in a production build, and it switches off as soon as Supabase is set up (section 1).
+
+## 1. One-time setup
+
+You need Node.js 20.9 or newer.
+
+### 1.1 Create the Supabase project
+
+1. **Create a project** at supabase.com. Save the database password somewhere safe.
+2. **Turn off public sign-up.** Go to Authentication → Sign In / Providers → Email and switch off **Allow new users to sign up**. Only an Admin creates staff accounts.
+3. **Set the password rules.** Go to Authentication → Policies (or Password security) and set the minimum length to **12**, with lowercase, uppercase, digits and symbols required.
+4. **Switch on two-step login.** Go to Authentication → Multi-Factor and enable **TOTP (authenticator app)**.
+5. **Set the app's address.** Go to Authentication → URL Configuration.
+   - Site URL: your app's address, e.g. `http://localhost:3000`.
+   - Redirect URLs: add `http://localhost:3000/auth/confirm` (and the live address later).
+6. **Recommended: change the reset-password email** (Authentication → Emails → Reset password) so the link works in any browser:
+   ```
+   {{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password
+   ```
+7. **Optional: idle sessions.** On a paid plan, set Authentication → Sessions → inactivity timeout to **8h**. The app also logs people out after 8 hours idle on its own.
+
+### 1.2 Connect the app
+
+```bash
+cp .env.example .env.local      # then fill it in: URL, anon key, service-role key, Session pooler connection string
+npm install
+npm run db:push                 # creates all tables, security rules and reference data
+npm run create-admin            # creates the first Admin login (asks for email, name, password)
+npm run seed                    # optional: loads clearly fake DEMO data
+npm run dev                     # http://localhost:3000
+```
+
+**Creating the first Admin.** `npm run create-admin` asks for your email, your name and a password (twice). **Nothing shows on screen while you type the password**: that's on purpose, not frozen. Press Enter when you're done. To try the questions without creating anything, run `npm run create-admin:check` first. It never reads `.env.local` or connects.
+
+If the password prompt doesn't work in your terminal, type the password into PowerShell's own masked box instead (it shows `*` as you type and isn't saved in your history), then pipe it in. Run these three lines, with your own email and name:
+
+```powershell
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$pw = Read-Host "Password" -AsSecureString
+"you@finapt.ae", "Your Name", [System.Net.NetworkCredential]::new("", $pw).Password | npm run create-admin
+```
+
+Don't add flags with `npm run create-admin -- ...`: PowerShell swallows the `--`, and npm then takes the flags for itself. That's why the check has its own script.
+
+`npm run db:push` runs `npx supabase db push` with the connection string from `.env.local`. If you prefer the Supabase CLI's own way, use `npx supabase login`, then `npx supabase link --project-ref <your-project-ref>`, then `npx supabase db push`. Both apply the same files in `supabase/migrations/`.
+
+**Keys.** Never commit `.env.local` or paste it anywhere: it holds the keys.
+
+- **The service role key is server-only.** It's never a `NEXT_PUBLIC_` variable, never in a client component, never logged, never in Git and never pasted into a message.
+  - Your local scripts use it: `create-admin`, `seed`, `seed:reset`.
+  - On the server, only [lib/supabase/admin.ts](lib/supabase/admin.ts) reads it, and it checks who is asking first. Settings → Users checks again in the database that you're an Admin. The email sender checks that you're staff, or that the cron secret is present. The login limiter only counts failed logins.
+  - `npm test` checks these rules in the code. `npm run test:bundle` checks, after a build, that the key isn't in any file the browser downloads.
+- **The database owner's connection string (`SUPABASE_DB_URL`) stays on your computer** for `db:push`, `seed` and `seed:reset`. Don't put it on Vercel. The daily job uses its own limited role (section 5).
+
+**Real client data.** Use only the fake demo data until FinApt management has approved where client data may be stored (the Supabase region, see section 7).
+
+### 1.3 Two Supabase projects: test and live
+
+Keep tests and demos away from real clients with **two separate Supabase projects**:
+
+| | **finapt-tax-test** | **The live project** (e.g. `finapt-tax`) |
+|---|---|---|
+| Holds | Fake demo data, and the browser tests' `[TEST]` records | Real clients only (once FinApt management approves the region) |
+| Marked as | `test`, with `npm run project:mark-test` | `live`, with `npm run project:mark-live` |
+| `seed`, `seed:reset`, `test:cleanup` | run | **refuse to run** |
+| `test:e2e` (browser tests), `test:rls` (live security tests) | run | **refuse to run** |
+| `db:push`, `create-admin`, `jobs:run` | run | run |
+| Its keys live in | `.env.local` on your computer | Vercel's environment variables, and `.env.live.local` on your computer for admin tasks only |
+
+**How the mark works.** It is kept in the project's own database (the setting `project_environment`), not in an env file, so copying the wrong file can't fool it. You set it once from your computer: the script shows the project and asks you to type its ref. After that it can't be changed, from the app or by the script. A live project can never become a test project. `npm run project:check` shows which project an env file points at, and changes nothing.
+
+**Setting up the test project (do this first).**
+
+1. Create a Supabase project called **finapt-tax-test** (section 1.1) and put its keys in `.env.local` (section 1.2).
+2. Run `npm run db:push`.
+3. Run `npm run project:mark-test` and type the project ref when asked.
+4. Run `npm run seed` for the demo data. The browser tests and demos run here.
+
+**Setting up the live project (later, for real clients).**
+
+1. Create a second project in the approved region, set up as in section 1.1.
+2. Put its keys in a file called **`.env.live.local`**. Like `.env.local`, it is git-ignored. Never put live keys in `.env.local`.
+3. Run the admin scripts against it by naming that file first (PowerShell):
+
+   ```powershell
+   $env:FINAPT_ENV_FILE = ".env.live.local"
+   npm run db:push
+   npm run project:mark-live
+   npm run create-admin
+   Remove-Item Env:FINAPT_ENV_FILE
+   ```
+
+4. Give Vercel the live keys (Project → Settings → Environment Variables).
+
+`.env.local` keeps pointing at finapt-tax-test, so `npm run dev` and every test always use the test project. `FINAPT_ENV_FILE` only changes which file the scripts in `scripts/` read; `npm run dev` always reads `.env.local`. Even if live keys end up in `.env.local` by mistake, the test and seed scripts refuse, because the project is marked live.
+
+## 2. Demo data
+
+`npm run seed` creates 5 logins, 40 fake clients, tasks across every tracker and stage, 8 proposals, invoices in every status, payments and 2 e-invoicing engagements. A yellow **DEMO DATA** banner shows while it is loaded. `npm run seed:reset` removes the demo rows and logins, the browser tests' `[TEST]` data (with everything attached to it, and its uploaded files), and nothing else. If any real record points at them (for example a real client owned by a demo login), it removes nothing and lists those records: give them to a real staff member, then run it again. `npm run seed:reset:check` shows what it would remove, without changing anything.
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | sara.malik@demo.finapt.test | `FinApt-Demo-2026!` (or `DEMO_PASSWORD` in `.env.local`) |
+| Head of department | hamza.qureshi@demo.finapt.test | same |
+| Staff | priya.nair@demo.finapt.test | same |
+| Staff | yousef.saleh@demo.finapt.test | same |
+| Staff | daniel.brooks@demo.finapt.test | same |
+
+The `.test` addresses can never receive email.
+
+## 3. Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Runs the app locally |
+| `npm run build` / `npm start` | Production build / run it |
+| `npm run typecheck` · `npm run lint` | TypeScript and lint checks. Typecheck runs twice: the app with the strict settings, and the calculator engine (`lib/calculator/engine`, copied unchanged) with the calculator's own settings. |
+| `npm test` | Unit tests (tax logic, money, dates), database tests (the real migrations run on an in-process Postgres, PGlite, to test every security rule) **and** the calculator's own 360 tests. Needs no Supabase. |
+| `npm run test:calculator` | Only the calculator's own 360 tests (`tests/calculator`) |
+| `npm run test:rls` | Security checks against your real Supabase project (needs `.env.local` and `npm run seed`) |
+| `npm run test:e2e` | Browser tests. Run `npx playwright install chromium` once first. |
+| `npm run test:cleanup` | Archives everything the browser tests made (see "Test data" below) |
+| `npm run db:push` | Applies new migrations to Supabase |
+| `npm run create-admin` | Creates the first Admin login from the terminal (refuses if an Admin already exists) |
+| `npm run create-admin:check` | The same questions; checks the answers and creates nothing (doesn't read `.env.local`) |
+| `npm run seed` / `npm run seed:reset` | Load / remove the demo data (the reset also removes `[TEST]` data; see section 2) |
+| `npm run seed:reset:check` | Shows what the reset would remove, and changes nothing |
+| `npm run project:check` | Shows whether the project in `.env.local` is marked test or live (section 1.3) |
+| `npm run project:mark-test` / `project:mark-live` | Marks the project once as test (finapt-tax-test) or live. Browser tests, live security tests, seed and seed:reset only run on test |
+| `npm run jobs:run` | Runs the daily job now (or `npm run jobs:run -- 2027-01-01` to run it as if it were that date). Needs `JOBS_DB_URL` (section 5). |
+| `npm run test:bundle` | After `npm run build`: checks that no secret (service role key, database passwords, Resend key, cron secret) is in the files the browser downloads |
+| `npm run legal:check` | Goes through section 5A rule by rule, the calculator's own numbers, and the brief's section 9 quality rules, and writes [docs/LEGAL_CHECK.md](docs/LEGAL_CHECK.md): rule, code, tests, pass/fail. Run it after `npm run test:e2e`, so the browser tests in section 9 come from that run |
+
+CI (`.github/workflows/ci.yml`) runs all of these on every push. The second job starts a local Supabase in Docker.
+
+### Test data
+
+The browser tests (`npm run test:e2e`) run against your Supabase project, so they create real records. To keep the demo seed clean:
+
+- **Everything a test makes is marked.** Clients are named `[TEST] …`, and the tasks, documents, contacts and notes a test adds always belong to a `[TEST]` client. Tests never change the demo clients.
+- **It's archived when the run ends.** Playwright does this automatically, so the client list only ever shows the demo seed (and real clients). The app itself never deletes anything.
+- **`npm run seed:reset` removes it for good,** together with the demo data (it is fake too, and usually belongs to demo logins).
+- **What gets archived:** the `[TEST]` clients and their tasks, documents, contacts, notes, proposals, repeats and invoice records not raised yet. A tax invoice that a test raised can't be archived or changed (numbers never have gaps), so it stays until `npm run seed:reset` removes it.
+- **Never run the browser tests against the live system** once real invoices are being issued: the payment test raises a real tax invoice number.
+- **FinApt's address and TRN on the test project:** a tax invoice can't be raised without them. On a test project only, `npm run seed` and the browser tests fill in made-up ones (`Demo address (test project)…`, TRN `100000000000000`) where none is set; `npm run seed:reset` clears them again. Details an Admin entered are never replaced.
+- **After an interrupted run,** clean up by hand:
+  ```bash
+  npm run test:cleanup
+  ```
+- Writing a new test? Create its client with `createTestClient()` from [e2e/test-data.ts](e2e/test-data.ts), or name new clients with `testName()`, so the cleanup finds them.
+
+## 4. Emails
+
+While `EMAIL_LIVE` is not exactly `true`, **no real email is ever sent**. Every email is saved to the **Outbox** page (Admin only), so you can see exactly what would have gone out.
+
+Client emails (document checklists, reminders, drafts for approval, proposals and invoices with their PDF attached) are written from the templates in Settings → Email templates.
+
+To turn real emails on:
+
+1. Verify FinApt's sending domain in Resend.
+2. Put `RESEND_API_KEY` and `EMAIL_FROM` in the environment.
+3. Set `EMAIL_LIVE=true`.
+
+Then queued emails are sent every 15 minutes by `/api/cron/send-emails` (attachments are read from the private bucket). Emails written while `EMAIL_LIVE` was off stay **held** and are never sent later by surprise.
+
+> **Vercel plan:** the free Hobby plan runs cron jobs at most once a day, so the 15-minute email cron needs the Pro plan. On Hobby, emails still go out once a day, when the daily job (06:00 Dubai) sends what is queued.
+
+Supabase's own password-reset emails to staff are sent by Supabase, not through the Outbox.
+
+## 5. Daily jobs
+
+### The job's own database role (set up once)
+
+The daily job doesn't use the database owner's password. It connects as **`finapt_jobs`**, a role created by the migrations that can only read and write what the job needs. It can't delete anything, can't read full Emirates ID or passport numbers, the audit log or login attempts, and can't change tax rules, settings, services or templates. The job refuses to run as any other role.
+
+The migrations create the role without a login. To switch it on:
+
+1. Make a long random password (for example 32+ characters from a password manager).
+2. In Supabase → SQL Editor, run (with your password):
+   ```sql
+   alter role finapt_jobs with login password 'paste-the-long-password-here';
+   ```
+3. Build the connection string from your Session pooler address. Same host and port as `SUPABASE_DB_URL`, but the user is `finapt_jobs.<your-project-ref>`:
+   ```
+   postgresql://finapt_jobs.<project-ref>:<the-password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+   ```
+4. Put it in `.env.local` as `JOBS_DB_URL` (for `npm run jobs:run`), and in Vercel → Project → Settings → Environment Variables (for the live job).
+5. Test it: `npm run jobs:run`. It prints a table of jobs, or says which role it connected as if the string is wrong.
+
+To change the password later, run step 2 again with a new one and update `JOBS_DB_URL` in both places.
+
+### What runs, and when
+
+Vercel Cron (`vercel.json`) calls `/api/cron/daily` at 02:00 UTC (06:00 in Dubai), protected by `CRON_SECRET` (at least 16 characters, sent as `Authorization: Bearer …`). It runs, in order:
+
+1. **proposals:** marks proposals past their validity date as expired.
+2. **invoices:** marks overdue invoices, reminds clients at 7, 14 and 30 days overdue, alerts the Head after 30 days, and adds the next retainer invoice.
+3. **recurrences:** creates the next VAT and CT return tasks the day after a period ends (with the data-request email).
+4. **reminders:** missing documents (client on day 3, 7 and 14, then "Not responding"), deadlines (staff 14, 7 and 1 days before), no update, overdue, deregistration follow-ups.
+5. **renewals:** licence and retainer renewals.
+6. **daily_summary:** the optional daily summary email for staff who switched it on.
+
+Each job writes one `job_runs` row per day, and every reminder and email has a unique key, so running the job twice on the same day creates nothing new. The Admin can see the runs, and run the job by hand, in Settings → Daily jobs.
+
+## 6. How the data is protected
+
+- **Database rules.** Row Level Security is on for every table, and roles are enforced in the database as well as the screens. Read the policies in one file: [supabase/migrations/20261121000600_triggers_rls.sql](supabase/migrations/20261121000600_triggers_rls.sql).
+- **Nothing is deleted.** Records are archived instead. Issued invoices are read-only; corrections use a credit note.
+- **The audit log can't be changed.** Database triggers write it, so no screen or API call can skip it. Nobody can edit, delete, empty (TRUNCATE) or add to it by hand, not even with the service role key ([20261126000100_audit_log_lockdown.sql](supabase/migrations/20261126000100_audit_log_lockdown.sql)).
+- **Keys and roles.** The service role key is server-only, and you can't get it without a check ([lib/supabase/admin.ts](lib/supabase/admin.ts)). The daily job runs as the limited `finapt_jobs` role, never as the database owner ([20261126000200_jobs_role.sql](supabase/migrations/20261126000200_jobs_role.sql)).
+- **Identity numbers.** Emirates ID and passport numbers sit in a separate, locked table. Lists show them masked (`784-****-****-12`), and every time someone opens the full number it is logged.
+- **Documents.** Client documents live in a **private** storage bucket and open only through links that expire after 10 minutes.
+- **Logins.** Login is rate-limited (5 failed tries per 15 minutes), passwords must be strong, idle sessions end after 8 hours, and two-step login is offered to the Admin and the Head.
+- **Calculators.** The CT & VAT calculator (moved in from `calculator/`) only suggests; staff decide.
+  - Every change from its suggestion (a category, an input VAT treatment, a repeated invoice counted, a figure typed by hand) needs a reason, or Save is refused. The database refuses it too.
+  - Each Save is a new version, worked out again on the server from the saved workspace (the browser's own figures are never trusted). Every version and line is in the audit log.
+  - "Send for review" → the reviewer approves it, or sends it back with a comment. The reviewer can't be the preparer, and can't approve while a question or a HIGH/MEDIUM flag is open.
+  - An approved version is read-only; a change saves a new version, which needs approving again. A CT or VAT return can't be marked Filed until its latest calculation is approved (the approval is the reviewer's sign-off).
+  - Its tax figures come from `tax_rules`, in the version in force for the period (penalties: on the day the return would be late). `lib/calculator/engine/settings.ts` is only the fallback the calculator's tests use, and a test checks it equals the seeded rules.
+  - Files added in a task's calculator are kept with the client's documents (private bucket). The quick calculator (`/calculator`) saves nothing.
+  - The client record is changed only when staff click "Save to client record" and tick what to save.
+- **Whole-schema check.** `tests/db/security-sweep.test.ts` fails if any table lacks Row Level Security, an audit trigger or a no-delete trigger, or if anonymous visitors can read a table or call a function.
+- **Errors.** No blank screens: every page has a plain error message. Errors are logged on the server, and sent to Sentry too when `SENTRY_DSN` is set (message, stack and non-personal context only).
+
+### Backups and restore
+
+- **Point-in-time recovery** needs a paid Supabase plan plus the PITR add-on (Project Settings → Add-ons).
+- **To restore:** go to Database → Backups → Point in time, pick the moment just before the problem, and restore. If you can, restore into a new project first, check it, then switch over.
+- **Your own copy:** also keep a regular export with `pg_dump`, using the Session pooler connection string.
+- **Retention:** records are never deleted automatically. CT records must be kept 7 years, and longer while a refund or audit is open.
+
+## 7. Questions for FinApt management
+
+Everything that must happen before real clients go in (tax team, management and technical) is in [GO_LIVE_CHECKLIST.md](GO_LIVE_CHECKLIST.md).
+
+1. **Hosting region.** Where may client data (Emirates IDs, passports, financials) be stored? This decides the Supabase project region. The development project holds only fake data.
+2. **Backups.** Should production use the paid Supabase plan with point-in-time recovery?
+3. **Settings only FinApt can fill in:** FinApt's address and TRN (printed on every tax invoice: no invoice can be raised until both are in Settings → General), the minimum fee that needs approval, invoice payment days, proposal validity, and the default fee and wording per service.
+
+## 8. Where things are
+
+```
+app/                 pages (app/(app)/... = logged-in area)
+components/          UI pieces (ui/, shell/, settings/, history/, auth/)
+lib/tax-rules/       ALL tax logic: pure functions with unit tests (dates, deadlines, rules, CT, VAT, penalties, e-invoicing)
+lib/calculator/      the CT & VAT calculator: engine/ (copied unchanged from calculator/, plus three marked
+                     "FinApt change" hooks for tax_rules), and the app's glue: rules from tax_rules, reasons,
+                     versions, working papers
+components/calculator/  the calculator's screens ('use client'), with its stylesheet scoped under .calc
+lib/jobs/            the daily job (planners are pure; the runner writes to the database)
+lib/team/            workload, approvals and the monthly report
+lib/                 money (fils), masking, permissions, emails, PDFs, Supabase clients
+supabase/migrations/ database: tables, security rules, reference data (services, checklists, tax rules)
+scripts/             seed, seed:reset, create-admin, db:push, jobs:run, legal:check
+tests/unit, tests/db, tests/rls, tests/legal, e2e/   tests
+tests/calculator/    the calculator's own tests and fixtures (360 tests), brought in unchanged except for paths
+docs/                the brief, LEGAL_CHECK.md, design/ (the approved dashboard design), and FinApt's source documents (git-ignored)
+```

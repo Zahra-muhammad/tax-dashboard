@@ -1,0 +1,93 @@
+/* Layer order: the calculator's own stylesheet (components/calculator) sits between
+   Tailwind's base and components layers, so the app's utilities still win over it. */
+@layer theme, base, calculator, components, utilities;
+@import "tailwindcss";
+
+/*
+ * FinApt Tax design tokens (approved design, 26 Nov 2026):
+ * a light grey page, a soft grey sidebar, white panels with thin borders,
+ * soft grey summary cards, 14–16px corners, Inter, ONE teal accent
+ * (primary buttons, the active menu icon). No gradients, no heavy shadows.
+ * The calculator (Phase 8) uses the same values.
+ */
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* page, panels, lines */
+  --color-canvas: #e9ebef; /* the page */
+  --color-card: #ffffff; /* panels */
+  --color-soft: #f7f8fa; /* soft grey cards, the sidebar */
+  --color-line: #ecedf0; /* thin borders */
+  --color-divider: #f0f1f3; /* rows inside a panel */
+  --color-line-strong: #dcdfe4; /* inputs */
+  --color-track: #ecedf0; /* empty part of a progress bar */
+  --color-hover: #f4f5f7;
+
+  /* text */
+  --color-ink: #16181d;
+  --color-ink-2: #4b5160; /* menu items, secondary dark text */
+  --color-muted: #8c919c; /* grey text */
+  --color-faint: #a9aeb8;
+  --color-ghost: #c9cdd4; /* days outside the month */
+
+  /* the one accent */
+  --color-teal: #14b8a6;
+  --color-teal-hover: #0fa594;
+  --color-teal-strong: #0e8a7b; /* teal text on white */
+  --color-teal-soft: #e7f8f6;
+
+  /* one colour dot per tax */
+  --color-tax-ct: #c9a35a;
+  --color-tax-vat: #4c7be8;
+  --color-tax-tp: #8e74e0;
+  --color-tax-einv: #3fb592;
+  --color-tax-p2: #c8c8cc;
+
+  /* status: soft pill (bg + fg), coloured text, and solid (dots, bars) */
+  --color-red-bg: #fdecec;
+  --color-red-fg: #b42318;
+  --color-red-text: #c2413a;
+  --color-red-solid: #e5534b;
+  --color-amber-bg: #fef4e6;
+  --color-amber-fg: #a15c07;
+  --color-amber-text: #b7791f;
+  --color-amber-solid: #f0a73a;
+  --color-blue-bg: #eaf0fd;
+  --color-blue-fg: #2f5bc7;
+  --color-grey-bg: #f1f2f4;
+  --color-grey-fg: #5b6170;
+  --color-grey-solid: #a9aeb8;
+  --color-green-bg: #e8f6ef;
+  --color-green-fg: #1e7f4f;
+  --color-green-text: #1f8a5e;
+  /* yellow = a field that still needs an answer from staff */
+  --color-yellow-bg: #fff7d1;
+  --color-yellow-fg: #7a5d00;
+
+  --radius-card: 16px;
+}
+
+html,
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-teal);
+  outline-offset: 2px;
+}
+
+/*
+ * Yellow boxes: a field that still needs an answer from staff stays yellow until
+ * it is answered (the client form and, in Phase 8, the calculator).
+ */
+[data-needs-answer][data-empty="true"] {
+  background-color: var(--color-yellow-bg);
+  border-color: #f2d675;
+}

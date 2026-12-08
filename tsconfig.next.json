@@ -1,0 +1,10 @@
+{
+  // Used only by `next build` (next.config.ts → typescript.tsconfigPath).
+  // Next checks every imported file with one set of settings, and the calculator
+  // engine (copied unchanged) was written with noUncheckedIndexedAccess off.
+  // The strict check of the app still runs in `npm run typecheck` (CI).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": false
+  }
+}
