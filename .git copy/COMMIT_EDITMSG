@@ -1,8 +1,0 @@
-Load the tax team's answers on the tax rules
-
-Law references and their status only, plus each e-invoicing rule's phase in its
-name: no figure or date changes, and nothing is confirmed (the Head of
-department confirms in the app). The older VAT versions the tax team marked as
-repeated are kept. Tests and the legal check follow the new references.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

@@ -119,7 +119,7 @@ Still to ask the tax team:
 ### 2.2 Paid plans and accounts
 
 - [ ] **Supabase Pro** for the live project, plus the **point-in-time recovery (PITR)** add-on for backups.
-- [ ] **Vercel Pro**: the 15-minute email sending needs it. On the free plan, emails go out once a day.
+- [ ] **Vercel Pro** (optional, recommended for a business): the free Hobby plan is for personal use. Emails go out straight away on either plan; Pro adds the optional 15-minute backup run.
 - [ ] **Resend** (email sending) with FinApt's sending domain verified.
 - [ ] Optional: **Sentry** for error alerts.
 
@@ -170,7 +170,7 @@ Still to ask the tax team:
 - [ ] Put `RESEND_API_KEY` and `EMAIL_FROM` in the environment, with the domain verified in Resend.
 - [ ] Send a first real email to an internal FinApt address and check the sender, the reply-to address and the PDF attachment.
 - [ ] Then set `EMAIL_LIVE=true`. Emails written while it was off stay **held** and are never sent later by surprise. An email whose attachment can't be read is marked failed, never sent without it.
-- [ ] Check the Vercel crons are running: the daily job at 06:00 Dubai (`/api/cron/daily`) and email sending every 15 minutes (`/api/cron/send-emails`). Settings → Daily jobs shows each run.
+- [ ] Check the Vercel cron is running: the daily job at 06:00 Dubai (`/api/cron/daily`), which also sends any queued emails. Settings → Daily jobs shows each run. (On the Pro plan only: optionally add `/api/cron/send-emails` every 15 minutes as a backup, see README section 4.)
 
 ### 3.5 Live data
 

@@ -177,9 +177,9 @@ To turn real emails on:
 2. Put `RESEND_API_KEY` and `EMAIL_FROM` in the environment.
 3. Set `EMAIL_LIVE=true`.
 
-Then queued emails are sent every 15 minutes by `/api/cron/send-emails` (attachments are read from the private bucket). Emails written while `EMAIL_LIVE` was off stay **held** and are never sent later by surprise.
+Then an email staff send (a document request, a proposal, an invoice) goes out straight away, and the daily job (06:00 Dubai) sends its own emails and anything still queued (attachments are read from the private bucket). Emails written while `EMAIL_LIVE` was off stay **held** and are never sent later by surprise.
 
-> **Vercel plan:** the free Hobby plan runs cron jobs at most once a day, so the 15-minute email cron needs the Pro plan. On Hobby, emails still go out once a day, when the daily job (06:00 Dubai) sends what is queued.
+> **Vercel plan:** the free Hobby plan only allows cron jobs that run once a day, and **refuses the whole deployment** if `vercel.json` has a more frequent one. So `vercel.json` only has the daily job. On the Pro plan you can add a backup email run every 15 minutes: add `{ "path": "/api/cron/send-emails", "schedule": "*/15 * * * *" }` to its `crons` list.
 
 Supabase's own password-reset emails to staff are sent by Supabase, not through the Outbox.
 

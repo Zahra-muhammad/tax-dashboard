@@ -40,7 +40,7 @@ What the 2026-11-26 revision changed:
   - Renewals (licence + retainer, 30 days before) now tested (tests/db/jobs.test.ts).
   - Calendar: the reminders the daily job sent show in grey ("reminders grey"), with plain labels (`reminderLabel`) and links; "+N more" count fixed in week view.
   - Outbox: shows each email as the client would see it (sandboxed iframe, no scripts), "Held (not sent)", client link, date. The outbox e2e moved to `e2e/emails.spec.ts` (a document request from a task is held; Staff get no access) and PASSES (known failing spec #2 fixed early).
-  - README: Vercel Hobby runs crons once a day; the 15-minute email cron needs Pro.
+  - README: Vercel Hobby runs crons once a day; the 15-minute email cron needs Pro (since 8 Dec 2026 it is NOT in vercel.json at all: see below).
   - Passing: 975/975 `npm test`, typecheck, lint, build, test:bundle, legal 103/103. Full browser suite 29/31 (the 2 known: Phase 6, Phase 9).
   - The user pushed `20261127000200` (earlier rule versions) on 27 Nov.
 - **2026-11-27: Phase 5 (Dashboard).** Built in Phase 1 (design); audited and filled the gaps:
@@ -125,6 +125,10 @@ What the 2026-11-26 revision changed:
   - Not done (decided): no automatic checklist email on "start now" (tasks have "Request missing documents"; the daily job sends data requests for repeats).
   - Tests: lib/clients/plan.test.ts (16), tests/db/client-plan.test.ts (6: one transaction, daily job continues the repeats with no duplicates, owner gets the tasks, smuggled assignee/stage/status ignored, Pillar Two refused = nothing saved, anon refused). e2e clients.spec +2 ("start now" needs `20261208000300` pushed; "proposal first" passes).
   - Passing: 1102/1102 `npm test`, typecheck, lint, build, test:bundle. Browser: clients.spec "proposal first", "Emirates ID…", "yellow" 3/3. Full suite not run yet (waiting for the push).
+- **2026-12-08 (later): Vercel deploy.** Vercel Hobby REFUSED the deploy because of the `*/15` email cron. `vercel.json` now has only `/api/cron/daily` (02:00 UTC). Nothing is lost: staff emails are sent straight away when queued (`lib/email/queue.ts`), and the daily job sends anything still queued. `/api/cron/send-emails` still exists; add it back as a 15-minute cron only on Pro (README section 4).
+  - `.git copy/` (an old backup of the git folder) removed from Git tracking and added to `.gitignore`; the folder is still on disk. No secrets were ever committed (`.env.local` never tracked).
+  - Vercel env vars are entered by hand (no Supabase/Resend integration: it would create a new database or add the owner password). Never put `SUPABASE_DB_URL` or `DEMO_PASSWORD` on Vercel. Set `APP_URL` to the Vercel address and Supabase Auth Site URL / Redirect URLs after the first deploy.
+  - The demo password `FinApt-Demo-2026!` is written in README/CLAUDE.md/seed files: offered to change the demo logins' password on the test project (needs the user's OK).
 - **2026-11-26: Phase 0 audit against the revised spec, then the parts of Phase 1 that need no answers.**
   - **Passing:** 472/472 unit + db tests, typecheck, lint, build, `npm audit` (0), legal:check (103/103), and the calculator's own tests (360/360, 17 files).
   - **Folder fix:** the dropped-in calculator folder `uae-ct-calculator-FIXED (6)/` broke typecheck, lint and build (366 TS errors, all inside it), so it's now excluded in `tsconfig.json` and `eslint.config.mjs`.

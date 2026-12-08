@@ -77,7 +77,7 @@ export async function queueClientEmail(supabase: SupabaseClient, input: QueueInp
     return { queued: false, reason: "The email couldn't be saved." };
   }
   if (emailLive()) {
-    // Send straight away instead of waiting for the 15-minute cron. Getting the
+    // Send straight away instead of waiting for the daily job. Getting the
     // sender's client checks again, in the database, that the caller is staff.
     void adminClientForRoles(["admin", "head", "staff"])
       .then(sendQueuedNow)

@@ -40,3 +40,6 @@ docs/review/*.xlsx
 
 # the original calculator upload, with its own git history: the app's copy is lib/calculator/
 uae-ct-calculator-FIXED (6)/
+
+# an old backup copy of the git folder: never commit it
+.git copy/
