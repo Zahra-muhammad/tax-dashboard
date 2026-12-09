@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ButtonLink, Card, EmptyState, PageHeader, Pill } from "@/components/ui/basics";
+import { Icon } from "@/components/ui/icons";
 import { FormMessage, Input, Select } from "@/components/ui/form";
 import type { ClientListFilters, ClientListRow } from "@/lib/clients/list";
 import { CLIENT_STATUSES, STATUS_LABELS, STATUS_TONE, TAX_TREATMENT_LABELS, TAX_TREATMENTS, type ClientStatus } from "@/lib/clients/schema";
@@ -38,8 +39,10 @@ export function ClientListView({
   const expiringSoon = (d: string | null) => d !== null && isIsoDate(d) && daysBetween(today, d) <= 30;
   const filtered = Boolean(q || status || treatment || owner || service);
 
+  // The tick boxes and "For the ticked clients" stay hidden until someone presses
+  // "Select" (user, 9 Dec 2026: the list looked busy). Plain CSS, no script.
   return (
-    <>
+    <div className="group/sel">
       <PageHeader
         title="Clients"
         description="One record per client, typed once and reused everywhere."
@@ -95,13 +98,21 @@ export function ClientListView({
           ))}
         </Select>
         <div className="flex gap-2">
-          <button type="submit" className="h-10 rounded-[10px] bg-teal px-4 text-[13px] font-medium text-white hover:bg-teal-hover">
+          <button type="submit" className="h-9 rounded-[9px] bg-teal px-4 text-[12.5px] font-medium text-white hover:bg-teal-hover">
             Filter
           </button>
           {filtered ? (
-            <Link href="/clients" className="flex h-10 items-center px-2 text-[13px] text-muted hover:text-ink">
+            <Link href="/clients" className="flex h-9 items-center px-2 text-[12.5px] text-muted hover:text-ink">
               Clear
             </Link>
+          ) : null}
+          {rows.length ? (
+            <label className="flex h-9 cursor-pointer items-center gap-1.5 rounded-[9px] border border-line-strong bg-card px-3 text-[12.5px] font-medium text-ink-2 select-none hover:bg-hover has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-teal">
+              {/* no name: it's never sent with the search */}
+              <input id="select-clients" type="checkbox" className="sr-only" />
+              <Icon name="check" size={14} />
+              Select
+            </label>
           ) : null}
         </div>
       </form>
@@ -113,12 +124,12 @@ export function ClientListView({
           </EmptyState>
         ) : (
           <>
-            {bulkActions}
+            <div className="hidden group-has-[#select-clients:checked]/sel:block">{bulkActions}</div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[820px] text-left">
                 <thead className="border-b border-line text-[12px] text-muted">
                   <tr>
-                    <th className="w-10 px-5 py-2.5">
+                    <th className="hidden w-10 px-5 py-2.5 group-has-[#select-clients:checked]/sel:table-cell">
                       <span className="sr-only">Select</span>
                     </th>
                     <th className="px-3 py-2.5 font-medium">Client</th>
@@ -139,7 +150,7 @@ export function ClientListView({
                     ].filter(Boolean);
                     return (
                       <tr key={r.id} className="border-b border-line last:border-0 hover:bg-hover/50">
-                        <td className="px-5 py-3">
+                        <td className="hidden px-5 py-3 group-has-[#select-clients:checked]/sel:table-cell">
                           <input type="checkbox" name="client_ids" value={r.id} form="bulk-form" aria-label={`Select ${r.legal_name}`} />
                         </td>
                         <td className="px-3 py-3">
@@ -169,6 +180,6 @@ export function ClientListView({
         )}
       </Card>
       <p className="mt-3 text-[12px] text-muted">{rows.length === 500 ? "Showing the first 500 clients. Use search to narrow down." : `${rows.length} clients`}</p>
-    </>
+    </div>
   );
 }

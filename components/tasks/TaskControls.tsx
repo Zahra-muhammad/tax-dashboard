@@ -58,7 +58,7 @@ export function StageBar({ taskId, stages, current, locked }: { taskId: string; 
                 }}
                 className={cx(
                   "h-8 rounded-full border px-3 text-[12px] font-medium transition-colors",
-                  isCurrent && "border-ink bg-ink text-white",
+                  isCurrent && "border-ink bg-ink text-on-ink",
                   done && "border-green-bg bg-green-bg text-green-fg",
                   !isCurrent && !done && "border-line-strong bg-card text-muted hover:text-ink",
                   locked && "cursor-not-allowed opacity-80",

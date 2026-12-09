@@ -169,7 +169,7 @@ export function ClientForm({
       {state.error ? <FormMessage tone="error">{state.error}</FormMessage> : null}
       {uploadNote ? <FormMessage tone="info">{uploadNote}</FormMessage> : null}
       <p className="flex items-center gap-2 text-[12.5px] text-muted">
-        <span aria-hidden className="inline-block size-3 rounded-[4px] border border-[#f2d675] bg-yellow-bg" />
+        <span aria-hidden className="inline-block size-3 rounded-[4px] border border-yellow-line bg-yellow-bg" />
         Yellow fields still need an answer. They turn white once filled in.
       </p>
 

@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { cx } from "./basics";
 
 const CONTROL =
-  "h-10 w-full rounded-[10px] border border-line-strong bg-card px-3 text-[14px] text-ink placeholder:text-faint focus:border-ink focus:outline-none disabled:bg-canvas";
+  "h-9 w-full rounded-[9px] border border-line-strong bg-card px-3 text-[13.5px] text-ink placeholder:text-faint focus:border-ink focus:outline-none disabled:bg-canvas";
 
 export function Field({
   label,
@@ -20,7 +20,7 @@ export function Field({
   const errors = Array.isArray(error) ? error : error ? [error] : [];
   return (
     <div className="space-y-1.5">
-      <label htmlFor={htmlFor} className="block text-[13px] font-medium">
+      <label htmlFor={htmlFor} className="block text-[12.5px] font-medium">
         {label}
       </label>
       {children}

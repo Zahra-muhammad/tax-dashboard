@@ -74,7 +74,7 @@ export function TaskFilters({
         )}
         <Input name="due_from" type="date" defaultValue={params.due_from ?? ""} aria-label="Due from" />
         <Input name="due_to" type="date" defaultValue={params.due_to ?? ""} aria-label="Due to" />
-        <button type="submit" className="h-10 rounded-[10px] bg-teal px-4 text-[13px] font-medium text-white hover:bg-teal-hover">
+        <button type="submit" className="h-9 rounded-[9px] bg-teal px-4 text-[12.5px] font-medium text-white hover:bg-teal-hover">
           Filter
         </button>
       </form>

@@ -149,7 +149,7 @@ export function ServicesPlanTab({
           })}
         </div>
 
-        <aside aria-label="The plan" className="h-fit rounded-[12px] border border-line bg-canvas lg:sticky lg:top-4">
+        <aside aria-label="The plan" className="h-fit rounded-[12px] border border-line bg-canvas lg:sticky lg:top-[calc(var(--shell-top)+16px)]">
           <div className="border-b border-line px-4 py-3">
             <h3 className="text-[14px] font-semibold">The plan</h3>
             <p className="text-[12.5px] text-muted">
@@ -251,7 +251,7 @@ function ServiceItem({
         <div className="mt-2.5 ml-6 space-y-3">
           {showDetails && s.repeats ? (
             problem ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#f2d675] bg-yellow-bg px-3 py-2 text-[12.5px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-yellow-line bg-yellow-bg px-3 py-2 text-[12.5px]">
                 <span>{problem}</span>
                 <Button type="button" variant="secondary" onClick={onGoToTax}>
                   Open the Tax tab
@@ -357,7 +357,7 @@ function ProposalNote({ count, problems }: { count: number; problems: string[] }
       </p>
       <p className="text-muted">When the client accepts, the app creates the tasks and the repeating returns, emails the client the document checklist, and makes the invoice records for the payment term.</p>
       {problems.length ? (
-        <div className="rounded-[10px] border border-[#f2d675] bg-yellow-bg px-3 py-2 text-[12.5px]">
+        <div className="rounded-[10px] border border-yellow-line bg-yellow-bg px-3 py-2 text-[12.5px]">
           Before the proposal can be accepted: {problems.join(" ")}
         </div>
       ) : null}

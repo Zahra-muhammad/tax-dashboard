@@ -15,10 +15,10 @@ export function Card({ className, children, ...rest }: ComponentProps<"section">
 
 export function CardHeader({ title, action, subtitle }: { title: ReactNode; subtitle?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+    <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-3.5">
       <div>
-        <h2 className="text-[16px] font-semibold">{title}</h2>
-        {subtitle ? <p className="mt-0.5 text-[13px] text-muted">{subtitle}</p> : null}
+        <h2 className="text-[15px] font-semibold">{title}</h2>
+        {subtitle ? <p className="mt-0.5 text-[12.5px] text-muted">{subtitle}</p> : null}
       </div>
       {action}
     </div>
@@ -39,7 +39,7 @@ const PILL: Record<PillTone, string> = {
 /** Small soft status tag: red = overdue/urgent, amber = due soon, grey = neutral, green = done, blue = watch (documents, licences). */
 export function Pill({ tone = "grey", children, title }: { tone?: PillTone; children: ReactNode; title?: string }) {
   return (
-    <span title={title} className={cx("inline-flex items-center rounded-full px-2.5 py-0.5 text-[12.5px] font-semibold whitespace-nowrap", PILL[tone])}>
+    <span title={title} className={cx("inline-flex items-center rounded-full px-2 py-0.5 text-[12px] leading-[17px] font-semibold whitespace-nowrap", PILL[tone])}>
       {children}
     </span>
   );
@@ -70,10 +70,10 @@ export function TaxDot({ tax, className }: { tax: TaxKey; className?: string }) 
 
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-[24px] font-semibold tracking-tight">{title}</h1>
-        {description ? <p className="mt-1 max-w-2xl text-muted">{description}</p> : null}
+        <h1 className="text-[21px] font-semibold tracking-tight">{title}</h1>
+        {description ? <p className="mt-1 max-w-2xl text-[13px] text-muted">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
     </div>
@@ -102,7 +102,7 @@ const BUTTON: Record<ButtonVariant, string> = {
 };
 
 const BUTTON_BASE =
-  "inline-flex h-9 items-center justify-center gap-2 rounded-[10px] px-3.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed";
+  "inline-flex h-[34px] items-center justify-center gap-2 rounded-[9px] px-3 text-[12.5px] font-medium transition-colors disabled:cursor-not-allowed";
 
 export function Button({ variant = "primary", className, ...rest }: ComponentProps<"button"> & { variant?: ButtonVariant }) {
   return <button className={cx(BUTTON_BASE, BUTTON[variant], className)} {...rest} />;

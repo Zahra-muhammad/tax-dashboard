@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${inter.variable} h-full`}>
-      <body className="min-h-full text-[14px] leading-relaxed">{children}</body>
+      <body className="min-h-full text-[13.5px] leading-relaxed">{children}</body>
     </html>
   );
 }

@@ -77,3 +77,59 @@ describe("a new login's profile gets its role", () => {
     });
   });
 });
+
+/**
+ * Only logins an Admin created can use the app (20261208000400_logins_need_a_role.sql):
+ * a login without a role from Supabase's admin side stays switched off.
+ */
+describe("a login no Admin created stays switched off", () => {
+  /** A login made without the admin side, e.g. public sign-up. */
+  async function createWithoutAdmin(email: string, provider: string): Promise<string> {
+    return (
+      await db.query<{ id: string }>(
+        `insert into auth.users (email, raw_app_meta_data, raw_user_meta_data)
+         values ($1, jsonb_build_object('provider', $2::text, 'providers', jsonb_build_array($2::text)), '{"full_name":"Stranger"}'::jsonb) returning id`,
+        [email, provider],
+      )
+    ).rows[0]?.id as string;
+  }
+
+  async function state(id: string) {
+    return (await db.query<{ role: string; active: boolean }>(`select role, active from public.profiles where id = $1`, [id])).rows[0];
+  }
+
+  it("someone who signs themselves up (public sign-up left on in Supabase) can't use the app", async () => {
+    const id = await createWithoutAdmin("stranger@example.com", "email");
+    expect(await state(id)).toEqual({ role: "staff", active: false });
+    await actAs(db, id, async () => {
+      expect((await db.query<{ r: string | null }>(`select public.app_role() as r`)).rows[0]?.r).toBeNull();
+      expect((await db.query(`select id from public.clients`)).rows).toEqual([]);
+      expect((await db.query(`select id from public.tasks`)).rows).toEqual([]);
+    });
+  });
+
+  it("and can't switch itself on", async () => {
+    const id = await createWithoutAdmin("pushy@example.com", "email");
+    await actAs(db, id, async () => {
+      // a switched-off login can't even see its own profile, so nothing is changed
+      const res = await db.query(`update public.profiles set active = true where id = $1 returning id`, [id]);
+      expect(res.rows).toEqual([]);
+    });
+    expect((await state(id))?.active).toBe(false);
+  });
+
+  it("a login added by an Admin (Settings → Users, create-admin) is switched on when its role arrives", async () => {
+    const id = await createLikeSupabase("added.by.admin@test.local", { role: "staff", must_change_password: true });
+    expect(await state(id)).toEqual({ role: "staff", active: true });
+    await actAs(db, id, async () => {
+      expect((await db.query<{ r: string | null }>(`select public.app_role() as r`)).rows[0]?.r).toBe("staff");
+    });
+  });
+
+  it("a later change of role doesn't switch a deactivated person back on", async () => {
+    const id = await createLikeSupabase("left.the.firm@test.local", { role: "staff" });
+    await db.query(`update public.profiles set active = false where id = $1`, [id]); // the Admin pressed Deactivate
+    await db.query(`update auth.users set raw_app_meta_data = raw_app_meta_data || '{"role":"head"}'::jsonb where id = $1`, [id]);
+    expect(await state(id)).toEqual({ role: "head", active: false });
+  });
+});

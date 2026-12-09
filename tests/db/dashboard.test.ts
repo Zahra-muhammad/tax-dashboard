@@ -214,6 +214,14 @@ describe("what the dashboard shows (approved design, docs/design/FinApt_Dashboar
       ...input,
       reminders: [{ id: "r1", date: "2026-11-18", kind: "missing_docs_day_7", audience: "client", task_id: "t1", client_id: null, invoice_id: null, client_name: "Al Noor" }],
     });
-    expect(withReminder.calendar.events).toContainEqual({ date: "2026-11-18", kind: "reminder", title: "Documents reminder (day 7): Al Noor", href: "/tasks/t1" });
+    expect(withReminder.calendar.events).toContainEqual({
+      date: "2026-11-18",
+      kind: "reminder",
+      source: "sent",
+      title: "Documents reminder (day 7): Al Noor",
+      what: "Documents reminder (day 7)",
+      who: "Al Noor",
+      href: "/tasks/t1",
+    });
   });
 });

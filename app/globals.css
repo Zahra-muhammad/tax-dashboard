@@ -29,6 +29,14 @@
   --color-muted: #8c919c; /* grey text */
   --color-faint: #a9aeb8;
   --color-ghost: #c9cdd4; /* days outside the month */
+  --color-on-ink: #ffffff; /* text on an ink background (selected chips, today) */
+
+  /* the dark frame round the app and its menu (user's reference picture, 9 Dec 2026) */
+  --color-frame: #131417;
+  --color-frame-2: #1d1e23; /* search box, hover, the person's card */
+  --color-frame-line: #2b2d33;
+  --color-frame-text: #9a9fa9; /* menu items */
+  --color-frame-ink: #f1f2f4; /* the logo name, hovered items */
 
   /* the one accent */
   --color-teal: #14b8a6;
@@ -63,8 +71,33 @@
   /* yellow = a field that still needs an answer from staff */
   --color-yellow-bg: #fff7d1;
   --color-yellow-fg: #7a5d00;
+  --color-yellow-line: #f2d675;
 
   --radius-card: 16px;
+}
+
+/* how far down the app's sticky bars reach, for anything else that sticks. Laptops:
+   0, because the pages scroll inside the panel, below the bars. Phones: the page
+   scrolls under the top bar (56px) and the demo / preview strip (30px). */
+:root {
+  --shell-top: 0px;
+}
+@media (max-width: 1023.98px) {
+  :root {
+    --shell-top: 56px;
+  }
+  body:has([data-testid="demo-banner"]),
+  body:has([data-testid="preview-banner"]) {
+    --shell-top: 86px;
+  }
+}
+
+/* printing: the panel shows everything, not just the part that fits the screen */
+@media print {
+  [data-panel] {
+    height: auto !important;
+    overflow: visible !important;
+  }
 }
 
 html,
@@ -78,6 +111,25 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* inside the app the page behind the panel is the dark frame (also when the page bounces) */
+html:has([data-shell]),
+html:has([data-shell]) body {
+  background: var(--color-frame);
+}
+
+/*
+ * No visible scroll bar for the page itself (the user's choice): pages still
+ * scroll with the mouse wheel, trackpad, touch and keyboard.
+ */
+html,
+body {
+  scrollbar-width: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+}
+
 :focus-visible {
   outline: 2px solid var(--color-teal);
   outline-offset: 2px;
@@ -89,5 +141,5 @@ body {
  */
 [data-needs-answer][data-empty="true"] {
   background-color: var(--color-yellow-bg);
-  border-color: #f2d675;
+  border-color: var(--color-yellow-line);
 }

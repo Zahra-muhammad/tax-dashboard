@@ -60,10 +60,10 @@ function feedIcon(kind: string): { glyph: string; className: string } {
 /** A white dashboard panel with a title and a small grey note on the right. */
 function Panel({ title, meta, children, testId }: { title: string; meta?: ReactNode; children: ReactNode; testId?: string }) {
   return (
-    <section className="rounded-card border border-line bg-card px-5 pt-4 pb-3" data-testid={testId}>
+    <section className="rounded-card border border-line bg-card px-4 pt-3.5 pb-2.5 sm:px-5" data-testid={testId}>
       <div className="flex items-baseline justify-between gap-3 pb-3">
-        <h2 className="text-[16px] font-semibold">{title}</h2>
-        {meta ? <div className="text-[13px] text-muted">{meta}</div> : null}
+        <h2 className="text-[15px] font-semibold">{title}</h2>
+        {meta ? <div className="text-[12.5px] text-muted">{meta}</div> : null}
       </div>
       {children}
     </section>
@@ -75,11 +75,11 @@ function SlipRow({ s }: { s: SlipItem }) {
   const pct = s.progress && s.progress.max > 0 && s.progress.value < s.progress.max ? Math.round((s.progress.value * 100) / s.progress.max) : null;
   return (
     <li className="border-t border-divider">
-      <Link href={s.href} className="flex items-start gap-3 py-3 hover:bg-hover/70">
+      <Link href={s.href} className="flex items-start gap-3 py-2.5 hover:bg-hover/70">
         <span aria-hidden className={cx("mt-[7px] size-2 shrink-0 rounded-full", SLIP_DOT[s.tone])} />
         <span className="min-w-0 flex-1">
-          <span className="block text-[14.5px] leading-snug font-semibold">{s.heading}</span>
-          <span className="block text-[13px] leading-snug text-muted">
+          <span className="block text-[13.5px] leading-snug font-semibold">{s.heading}</span>
+          <span className="block text-[12.5px] leading-snug text-muted">
             {s.sub}
             {s.penalty ? <span className="font-medium text-red-text"> · {s.penalty}</span> : null}
           </span>
@@ -135,14 +135,14 @@ export function DashboardView({
       {/* header: greeting, date, whose work; search, today's date, new proposal */}
       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-[24px] leading-tight font-semibold tracking-tight">
+          <h1 className="text-[21px] leading-tight font-semibold tracking-tight">
             {greeting(new Date())}, {firstName}!
           </h1>
-          <p className="mt-1 text-[14px] text-muted">
+          <p className="mt-1 text-[13px] text-muted">
             Here&apos;s what&apos;s happening {mine ? "with your work" : "across the team"} today.
           </p>
           {role !== "staff" ? (
-            <div className="mt-3 inline-flex rounded-full bg-soft p-0.5 text-[13px]" data-testid="scope-toggle">
+            <div className="mt-3 inline-flex rounded-full bg-soft p-0.5 text-[12.5px]" data-testid="scope-toggle">
               {(
                 [
                   ["everyone", "Everyone"],
@@ -151,7 +151,7 @@ export function DashboardView({
               ).map(([k, label]) => {
                 const on = (k === "mine") === mine;
                 return (
-                  <Link key={k} href={`/dashboard?scope=${k}`} aria-current={on ? "page" : undefined} className={cx("rounded-full px-3 py-1 font-medium", on ? "bg-ink text-white" : "text-ink-2 hover:text-ink")}>
+                  <Link key={k} href={`/dashboard?scope=${k}`} aria-current={on ? "page" : undefined} className={cx("rounded-full px-3 py-1 font-medium", on ? "bg-ink text-on-ink" : "text-ink-2 hover:text-ink")}>
                     {label}
                   </Link>
                 );
@@ -170,14 +170,14 @@ export function DashboardView({
               name="q"
               type="search"
               placeholder="Search clients, TRNs, licence no."
-              className="h-10 w-full rounded-full border border-line bg-card pr-3.5 pl-9 text-[14px] placeholder:text-muted focus:border-teal focus:outline-none"
+              className="h-9 w-full rounded-full border border-line bg-card pr-3.5 pl-9 text-[13px] placeholder:text-muted focus:border-teal focus:outline-none"
             />
           </form>
-          <Link href="/calendar" className="flex h-10 items-center gap-2 rounded-full border border-line bg-card px-3.5 text-[13.5px] font-medium text-ink-2 hover:text-ink" title={longDate(today)}>
+          <Link href="/calendar" className="flex h-9 items-center gap-2 rounded-full border border-line bg-card px-3.5 text-[12.5px] font-medium text-ink-2 hover:text-ink" title={longDate(today)}>
             <Icon name="calendar" size={16} className="text-muted" />
             {formatDate(today)}
           </Link>
-          <ButtonLink href="/proposals/new" variant="primary" className="h-10 rounded-full px-4 text-[14px] font-semibold">
+          <ButtonLink href="/proposals/new" variant="primary" className="h-9 rounded-full px-4 text-[13px] font-semibold">
             <Icon name="plus" size={16} />
             New proposal
           </ButtonLink>
@@ -189,17 +189,17 @@ export function DashboardView({
         </div>
       ) : null}
 
-      {/* four soft grey summary cards with a round white icon */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+      {/* four soft grey summary cards with a round icon (two a row on phones, no icon there) */}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
         {dashboard.cards.map((c) => (
-          <Link key={c.key} href={c.href} className="flex items-start gap-3.5 rounded-[14px] bg-soft p-4 transition-colors hover:bg-hover" data-testid={`card-${c.key}`}>
-            <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-full bg-card text-ink shadow-[0_1px_2px_rgba(22,24,29,0.06)]">
-              <Icon name={CARD_ICON[c.key] ?? "dashboard"} size={19} />
+          <Link key={c.key} href={c.href} className="flex items-start gap-3 rounded-[14px] bg-soft p-3.5 transition-colors hover:bg-hover sm:p-4" data-testid={`card-${c.key}`}>
+            <span aria-hidden className="hidden size-9 shrink-0 items-center justify-center rounded-full bg-card text-ink sm:flex">
+              <Icon name={CARD_ICON[c.key] ?? "dashboard"} size={17} />
             </span>
             <span className="min-w-0">
-              <span className="block text-[13px] text-muted">{c.label}</span>
-              <span className="mt-0.5 block text-[24px] leading-tight font-bold tracking-tight tabular-nums" data-testid="card-value">{c.value}</span>
-              <span className="mt-0.5 line-clamp-2 block text-[12.5px] leading-snug text-muted">{c.hint}</span>
+              <span className="block text-[12.5px] text-muted">{c.label}</span>
+              <span className="mt-0.5 block text-[19px] leading-tight font-bold tracking-tight tabular-nums sm:text-[21px]" data-testid="card-value">{c.value}</span>
+              <span className="mt-0.5 line-clamp-2 block text-[12px] leading-snug text-muted">{c.hint}</span>
             </span>
           </Link>
         ))}
@@ -363,9 +363,9 @@ export function DashboardView({
                   ["Not billed", dashboard.money.doneNotBilled, `/tasks?filter=done_unbilled${q}`, "text-ink"],
                 ] as const
               ).map(([label, fils, href, colour]) => (
-                <Link key={label} href={href} className="rounded-[12px] bg-soft px-3.5 py-3.5 hover:bg-hover" data-testid={`dash-money-${label.toLowerCase().replace(/ /g, "-")}`}>
+                <Link key={label} href={href} className="rounded-[12px] bg-soft px-3 py-3 hover:bg-hover" data-testid={`dash-money-${label.toLowerCase().replace(/ /g, "-")}`}>
                   <p className="text-[13px] text-muted">{label}</p>
-                  <p className={cx("mt-2 text-[19px] leading-tight font-bold tabular-nums", colour)} data-testid="money-value">{formatAedAmount(fils)}</p>
+                  <p className={cx("mt-1.5 text-[17px] leading-tight font-bold tabular-nums", colour)} data-testid="money-value">{formatAedAmount(fils)}</p>
                 </Link>
               ))}
             </div>
@@ -408,7 +408,7 @@ export function DashboardView({
                     <span
                       className={cx(
                         "flex size-[30px] items-center justify-center rounded-full leading-none",
-                        isToday ? "bg-ink font-semibold text-white" : inMonth ? "text-ink group-hover:bg-hover" : "text-ghost group-hover:bg-hover",
+                        isToday ? "bg-ink font-semibold text-on-ink" : inMonth ? "text-ink group-hover:bg-hover" : "text-ghost group-hover:bg-hover",
                       )}
                     >
                       {Number(day.slice(8, 10))}

@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { EVENT_KIND } from "@/components/calendar/kinds";
-import { Card, cx, EmptyState, PageHeader } from "@/components/ui/basics";
-import { buildEvents, monthGrid, weekStart, type CalendarEvent } from "@/lib/calendar";
+import { CalendarBoard } from "@/components/calendar/CalendarBoard";
+import { cx, PageHeader } from "@/components/ui/basics";
+import { Icon } from "@/components/ui/icons";
+import { buildDoneEvents, buildEvents, monthGrid, weekStart } from "@/lib/calendar";
 import { getCurrentUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, addMonths, dubaiToday, formatDate, isIsoDate, isoDate, type IsoDate } from "@/lib/tax-rules/dates";
@@ -10,18 +11,6 @@ import { OPEN_TASK_STATUSES } from "@/lib/tasks";
 import { rowsOf } from "@/lib/data/must";
 
 export const metadata: Metadata = { title: "Calendar" };
-
-const KIND = EVENT_KIND;
-
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-function Chip({ e }: { e: CalendarEvent }) {
-  return (
-    <Link href={e.href} title={e.title} className={cx("block truncate rounded-[6px] px-1.5 py-0.5 text-[11px] leading-tight hover:underline", KIND[e.kind].chip)}>
-      {e.title}
-    </Link>
-  );
-}
 
 export default async function CalendarPage({ searchParams }: PageProps<"/calendar">) {
   const sp = await searchParams;
@@ -45,16 +34,34 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   if (mine) taskQuery = taskQuery.eq("assignee_id", user.id);
   let clientQuery = supabase.from("clients").select("id, legal_name, trade_license_expiry, emirates_id_expiry, passport_expiry").is("archived_at", null).limit(3000);
   if (mine) clientQuery = clientQuery.eq("owner_id", user.id);
-  const [tasks, clients, invoices, reminders] = await Promise.all([
+  // finished work for the "Done" list. A task's finishing date is never after its
+  // last update, so this only needs the ones updated since the first day on screen.
+  let doneQuery = supabase
+    .from("tasks")
+    .select("id, status, filed_at, closed_at, last_update_at, legal_deadline, client:clients!tasks_client_id_fkey(legal_name), service:services!tasks_service_id_fkey(short_name)")
+    .is("archived_at", null)
+    .in("status", ["done", "closed"])
+    .gte("last_update_at", `${from}T00:00:00+04:00`)
+    .limit(3000);
+  if (mine) doneQuery = doneQuery.eq("assignee_id", user.id);
+  const [tasks, clients, invoices, reminders, doneTasks, payments] = await Promise.all([
     taskQuery,
     clientQuery,
-    supabase.from("invoices").select("id, invoice_no, due_at, status, client:clients(legal_name)").in("status", ["raised", "partly_paid", "overdue"]).is("archived_at", null).limit(3000),
+    supabase.from("invoices").select("id, invoice_no, due_at, status, client_id, client:clients(legal_name)").in("status", ["raised", "partly_paid", "overdue"]).is("archived_at", null).limit(3000),
     // the reminders the daily job sent, on the day they went out (grey)
     supabase
       .from("reminders")
       .select("id, scheduled_for, kind, audience, task_id, client_id, invoice_id, client:clients(legal_name), task:tasks(client:clients!tasks_client_id_fkey(legal_name))")
       .gte("scheduled_for", from)
       .lte("scheduled_for", to)
+      .is("archived_at", null)
+      .limit(3000),
+    doneQuery,
+    supabase
+      .from("payments")
+      .select("id, amount_fils, paid_at, invoice:invoices(id, invoice_no, client_id, client:clients(legal_name, archived_at))")
+      .gte("paid_at", from)
+      .lte("paid_at", to)
       .is("archived_at", null)
       .limit(3000),
   ]);
@@ -64,126 +71,149 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const myTasks = new Set(rowsOf(tasks).map((t) => String(t.id)));
   const myClients = new Set(rowsOf(clients).map((c) => String(c.id)));
   const reminderRows = rowsOf(reminders).filter((r) => !mine || (r.task_id && myTasks.has(String(r.task_id))) || (r.client_id && myClients.has(String(r.client_id))));
-  const events = buildEvents(
-    {
-      tasks: rowsOf(tasks).map((t) => ({
-        id: String(t.id),
-        client_name: one(t.client as { legal_name: string } | { legal_name: string }[] | null)?.legal_name ?? "",
-        service_name: one(t.service as { short_name: string } | { short_name: string }[] | null)?.short_name ?? "",
-        legal_deadline: t.legal_deadline ? String(t.legal_deadline) : null,
-        fta_query_reply_by: t.fta_query_reply_by ? String(t.fta_query_reply_by) : null,
-        expected_end: t.expected_end ? String(t.expected_end) : null,
-        open: true,
-      })),
-      clients: rowsOf(clients).map((c) => ({
-        id: String(c.id),
-        legal_name: String(c.legal_name),
-        trade_license_expiry: c.trade_license_expiry ? String(c.trade_license_expiry) : null,
-        emirates_id_expiry: c.emirates_id_expiry ? String(c.emirates_id_expiry) : null,
-        passport_expiry: c.passport_expiry ? String(c.passport_expiry) : null,
-      })),
-      invoices: rowsOf(invoices).map((i) => ({
+  const input = {
+    tasks: rowsOf(tasks).map((t) => ({
+      id: String(t.id),
+      client_name: one(t.client as { legal_name: string } | { legal_name: string }[] | null)?.legal_name ?? "",
+      service_name: one(t.service as { short_name: string } | { short_name: string }[] | null)?.short_name ?? "",
+      legal_deadline: t.legal_deadline ? String(t.legal_deadline) : null,
+      fta_query_reply_by: t.fta_query_reply_by ? String(t.fta_query_reply_by) : null,
+      expected_end: t.expected_end ? String(t.expected_end) : null,
+      open: true,
+    })),
+    clients: rowsOf(clients).map((c) => ({
+      id: String(c.id),
+      legal_name: String(c.legal_name),
+      trade_license_expiry: c.trade_license_expiry ? String(c.trade_license_expiry) : null,
+      emirates_id_expiry: c.emirates_id_expiry ? String(c.emirates_id_expiry) : null,
+      passport_expiry: c.passport_expiry ? String(c.passport_expiry) : null,
+    })),
+    // "My items": only invoices of my clients
+    invoices: rowsOf(invoices)
+      .filter((i) => !mine || myClients.has(String(i.client_id)))
+      .map((i) => ({
         id: String(i.id),
         client_name: one(i.client as { legal_name: string } | { legal_name: string }[] | null)?.legal_name ?? "",
         invoice_no: i.invoice_no ? String(i.invoice_no) : null,
         due_at: i.due_at ? String(i.due_at) : null,
         open: true,
       })),
-      reminders: reminderRows.map((r) => {
-        const task = one(r.task as { client: { legal_name: string } | { legal_name: string }[] | null } | { client: { legal_name: string } | { legal_name: string }[] | null }[] | null);
-        return {
-          id: String(r.id),
-          date: String(r.scheduled_for),
-          kind: String(r.kind),
-          audience: String(r.audience),
-          task_id: r.task_id ? String(r.task_id) : null,
-          client_id: r.client_id ? String(r.client_id) : null,
-          invoice_id: r.invoice_id ? String(r.invoice_id) : null,
-          client_name: one(r.client as { legal_name: string } | { legal_name: string }[] | null)?.legal_name ?? one(task?.client ?? null)?.legal_name ?? "",
-        };
+    reminders: reminderRows.map((r) => {
+      const task = one(r.task as { client: { legal_name: string } | { legal_name: string }[] | null } | { client: { legal_name: string } | { legal_name: string }[] | null }[] | null);
+      return {
+        id: String(r.id),
+        date: String(r.scheduled_for),
+        kind: String(r.kind),
+        audience: String(r.audience),
+        task_id: r.task_id ? String(r.task_id) : null,
+        client_id: r.client_id ? String(r.client_id) : null,
+        invoice_id: r.invoice_id ? String(r.invoice_id) : null,
+        client_name: one(r.client as { legal_name: string } | { legal_name: string }[] | null)?.legal_name ?? one(task?.client ?? null)?.legal_name ?? "",
+      };
+    }),
+  };
+  const events = buildEvents(input, from, to);
+  // the Overdue list: every open deadline and unpaid invoice whose date has
+  // passed, from any date (a return missed last month is still waiting)
+  const overdue = buildEvents({ tasks: input.tasks, clients: [], invoices: input.invoices }, isoDate("2000-01-01"), addDays(today, -1)).filter((e) => e.source !== "target");
+  type ClientRef = { legal_name: string; archived_at: string | null };
+  type InvoiceRef = { id: string; invoice_no: string | null; client_id: string; client: ClientRef | ClientRef[] | null };
+  const done = buildDoneEvents(
+    {
+      tasks: rowsOf(doneTasks).map((t) => ({
+        id: String(t.id),
+        client_name: one(t.client as { legal_name: string } | { legal_name: string }[] | null)?.legal_name ?? "",
+        service_name: one(t.service as { short_name: string } | { short_name: string }[] | null)?.short_name ?? "",
+        status: String(t.status),
+        filed_at: t.filed_at ? String(t.filed_at) : null,
+        closed_at: t.closed_at ? String(t.closed_at) : null,
+        last_update_at: String(t.last_update_at),
+        legal_deadline: t.legal_deadline ? String(t.legal_deadline) : null,
+      })),
+      payments: rowsOf(payments).flatMap((p) => {
+        const invoice = one(p.invoice as InvoiceRef | InvoiceRef[] | null);
+        const payer = one(invoice?.client ?? null);
+        // archived clients are left off the calendar, like their deadlines;
+        // "My items": only payments from my clients
+        if (!invoice || !payer || payer.archived_at || (mine && !myClients.has(String(invoice.client_id)))) return [];
+        return [
+          {
+            id: String(p.id),
+            invoice_id: String(invoice.id),
+            client_name: payer.legal_name,
+            invoice_no: invoice.invoice_no ? String(invoice.invoice_no) : null,
+            amount_fils: Number(p.amount_fils),
+            paid_at: String(p.paid_at),
+          },
+        ];
       }),
     },
     from,
     to,
   );
-  const byDate = new Map<string, CalendarEvent[]>();
-  for (const e of events) byDate.set(e.date, [...(byDate.get(e.date) ?? []), e]);
 
   const step = (dir: 1 | -1) => (view === "month" ? addMonths(anchor, dir) : addDays(anchor, view === "week" ? 7 * dir : 60 * dir));
   const href = (p: Record<string, string>) => `/calendar?${new URLSearchParams({ view, date: anchor, ...(sp.mine === "1" ? { mine: "1" } : {}), ...p }).toString()}`;
   const title =
     view === "month"
       ? new Date(`${anchor.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })
-      : `${formatDate(from)} – ${formatDate(to)}`;
+      : from.slice(0, 7) === to.slice(0, 7)
+        ? `${Number(from.slice(8, 10))} – ${formatDate(to)}` // "7 – 13 Dec 2026"
+        : from.slice(0, 4) === to.slice(0, 4)
+          ? `${formatDate(from).slice(0, -5)} – ${formatDate(to)}` // "30 Nov – 6 Dec 2026"
+          : `${formatDate(from)} – ${formatDate(to)}`;
+  // the white-pill tabs from the design
+  const pill = (on: boolean) => cx("flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[12.5px] font-medium transition-colors", on ? "bg-card text-ink shadow-[0_1px_3px_rgba(22,24,29,0.1)]" : "text-muted hover:text-ink");
 
   return (
     <>
-      <PageHeader title="Calendar" description={mine ? "Your tasks and your clients." : "Everyone's deadlines."} />
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Link href={href({ date: step(-1) })} className="rounded-[8px] border border-line-strong bg-card px-2.5 py-1 text-[13px]" aria-label="Previous">←</Link>
-          <Link href={href({ date: today })} className="rounded-[8px] border border-line-strong bg-card px-2.5 py-1 text-[13px]">Today</Link>
-          <Link href={href({ date: step(1) })} className="rounded-[8px] border border-line-strong bg-card px-2.5 py-1 text-[13px]" aria-label="Next">→</Link>
-          <span className="ml-2 font-medium">{title}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1 text-[13px]">
-          {(["month", "week", "list"] as const).map((v) => (
-            <Link key={v} href={href({ view: v })} aria-current={view === v ? "page" : undefined} className={cx("rounded-[8px] px-2.5 py-1 capitalize", view === v ? "bg-card font-medium shadow-[0_0_0_1px_var(--color-line)]" : "text-muted hover:text-ink")}>
-              {v}
-            </Link>
-          ))}
-          {user.role !== "staff" ? (
-            <Link href={`/calendar?${new URLSearchParams({ view, date: anchor, ...(sp.mine === "1" ? {} : { mine: "1" }) }).toString()}`} className="ml-2 rounded-[8px] px-2.5 py-1 text-muted hover:text-ink">
-              {sp.mine === "1" ? "Show everyone" : "Show only mine"}
-            </Link>
-          ) : null}
-        </div>
-      </div>
-      <div className="mb-3 flex flex-wrap gap-3 text-[12px] text-muted">
-        {Object.values(KIND).map((k) => (
-          <span key={k.label} className="flex items-center gap-1.5"><span className={cx("size-2 rounded-full", k.dot)} />{k.label}</span>
-        ))}
-      </div>
-
-      {view === "list" ? (
-        <Card>
-          {events.length === 0 ? (
-            <EmptyState title="Nothing in the next 60 days" />
-          ) : (
-            <ul className="divide-y divide-divider">
-              {[...byDate.entries()].map(([date, list]) => (
-                <li key={date} className="grid gap-2 px-5 py-3 sm:grid-cols-[140px_1fr]">
-                  <span className={cx("text-[13px] font-medium", date === today && "rounded-full bg-ink px-2 py-0.5 text-white")}>{formatDate(isoDate(date))}</span>
-                  <div className="space-y-1">{list.map((e) => <Chip key={`${e.href}${e.title}`} e={e} />)}</div>
-                </li>
+      <PageHeader
+        title="Calendar"
+        description={mine ? "Deadlines for your tasks and your clients, and the work you've finished." : "Everyone's deadlines, and the work the team has finished."}
+        actions={
+          <>
+            <nav className="inline-flex rounded-full bg-soft p-1" aria-label="View">
+              {(["month", "week", "list"] as const).map((v) => (
+                <Link key={v} href={href({ view: v })} aria-current={view === v ? "page" : undefined} className={cx(pill(view === v), "capitalize")}>
+                  {v}
+                </Link>
               ))}
-            </ul>
-          )}
-        </Card>
-      ) : (
-        <Card className="overflow-x-auto">
-          <div className="grid min-w-[760px] grid-cols-7 border-b border-line text-[12px] text-muted">
-            {WEEKDAYS.map((d) => <div key={d} className="px-2 py-2">{d}</div>)}
-          </div>
-          {weeks.map((week) => (
-            <div key={week[0]} className="grid min-w-[760px] grid-cols-7 border-b border-line last:border-0">
-              {week.map((day) => {
-                const list = byDate.get(day) ?? [];
-                const outside = view === "month" && day.slice(0, 7) !== anchor.slice(0, 7);
-                return (
-                  <div key={day} className={cx("space-y-1 border-r border-line p-1.5 last:border-0", view === "week" ? "min-h-64" : "min-h-28", outside && "bg-canvas/60")}>
-                    <p className={cx("text-[12px]", day === today ? "inline-flex size-6 items-center justify-center rounded-full bg-ink font-semibold text-white" : outside ? "text-faint" : "text-muted")}>{Number(day.slice(8, 10))}</p>
-                    {list.slice(0, view === "week" ? 20 : 4).map((e) => <Chip key={`${e.href}${e.title}`} e={e} />)}
-                    {list.length > (view === "week" ? 20 : 4) ? (
-                      <Link href={href({ view: "list", date: day })} className="block text-[11px] text-muted hover:underline">+{list.length - (view === "week" ? 20 : 4)} more</Link>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </Card>
-      )}
+            </nav>
+            {user.role !== "staff" ? (
+              <nav className="inline-flex rounded-full bg-soft p-1" aria-label="Whose work">
+                {(
+                  [
+                    [false, "Everyone"],
+                    [true, "Only mine"],
+                  ] as const
+                ).map(([onlyMine, label]) => (
+                  <Link
+                    key={label}
+                    href={`/calendar?${new URLSearchParams({ view, date: anchor, ...(onlyMine ? { mine: "1" } : {}) }).toString()}`}
+                    aria-current={(sp.mine === "1") === onlyMine ? "page" : undefined}
+                    className={pill((sp.mine === "1") === onlyMine)}
+                  >
+                    <Icon name={onlyMine ? "work" : "team"} size={14} />
+                    {label}
+                  </Link>
+                ))}
+              </nav>
+            ) : null}
+          </>
+        }
+      />
+
+      <CalendarBoard
+        view={view}
+        today={today}
+        anchor={anchor}
+        weeks={weeks}
+        events={events}
+        overdue={overdue}
+        done={done}
+        rangeLabel={view === "list" ? `Next 60 days from ${formatDate(anchor)}` : title}
+        nav={{ prev: href({ date: step(-1) }), today: href({ date: today }), next: href({ date: step(1) }) }}
+      />
     </>
   );
 }

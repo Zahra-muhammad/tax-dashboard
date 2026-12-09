@@ -159,7 +159,16 @@ test("fields that still need an answer are yellow until they are filled in", asy
   await logIn(page, "staff1");
   await page.goto("/clients/new");
   const name = page.getByLabel("Legal name");
-  const yellow = "rgb(255, 247, 209)"; // --color-yellow-bg
+  // the app's own --color-yellow-bg, as the browser shows it (dark on screen since 9 Dec 2026)
+  const yellow = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "var(--color-yellow-bg)";
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return colour;
+  });
+  expect(yellow).not.toBe("rgba(0, 0, 0, 0)");
   await expect(name).toHaveAttribute("data-empty", "true");
   await expect(name).toHaveCSS("background-color", yellow);
   await name.fill("Yellow Box Check LLC");

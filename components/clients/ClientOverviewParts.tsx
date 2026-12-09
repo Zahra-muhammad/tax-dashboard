@@ -32,7 +32,7 @@ export function OnboardingTimeline({ steps }: { steps: OnboardingStep[] }) {
                 <span
                   className={cx(
                     "relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full",
-                    s.done ? "bg-ink text-white" : s.current ? "bg-card text-teal ring-2 ring-teal" : "bg-card text-faint ring-1 ring-line-strong",
+                    s.done ? "bg-ink text-on-ink" : s.current ? "bg-card text-teal ring-2 ring-teal" : "bg-card text-faint ring-1 ring-line-strong",
                   )}
                 >
                   {s.done ? <Icon name="check" size={14} /> : s.current ? <span className="size-2 rounded-full bg-teal" /> : null}

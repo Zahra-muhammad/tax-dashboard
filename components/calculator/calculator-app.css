@@ -4,12 +4,11 @@
  * Same layer as calculator.css, so the app's utilities and yellow boxes still win.
  */
 @layer calculator {
-  /* the sticky header sits below the app's own top bars (demo banner 30px; phone header 56px) */
+  /* the sticky header: on laptops the pages scroll inside the app's panel (below the
+     demo banner), so it sticks to the panel's top; on phones the page scrolls under
+     the app's top bar (56px) and the demo banner (30px) */
   .calc {
     --calc-top: 0px;
-  }
-  body:has([data-testid='demo-banner']) .calc {
-    --calc-top: 30px;
   }
   @media (max-width: 1023.98px) {
     .calc {
@@ -19,7 +18,8 @@
       --calc-top: 86px;
     }
   }
-  html:has(.calc) {
+  html:has(.calc),
+  [data-panel]:has(.calc) {
     scroll-padding-top: 200px;
   }
 

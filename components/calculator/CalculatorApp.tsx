@@ -205,11 +205,12 @@ export function CalculatorApp(props: CalculatorAppProps) {
       });
     };
     onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
+    // capture: on laptops the page scrolls inside the app's panel, not the window
+    document.addEventListener('scroll', onScroll, { passive: true, capture: true });
     window.addEventListener('resize', onScroll);
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener('scroll', onScroll);
+      document.removeEventListener('scroll', onScroll, { capture: true });
       window.removeEventListener('resize', onScroll);
     };
   }, []);

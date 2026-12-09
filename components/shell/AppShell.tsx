@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { signOut } from "@/app/login/actions";
 import { cx } from "@/components/ui/basics";
 import { Icon, type IconName } from "@/components/ui/icons";
-import type { NavItem, NavLink, TaxCode } from "@/lib/auth/permissions";
+import type { NavGroup, NavItem, NavLink, TaxCode } from "@/lib/auth/permissions";
 
 interface Props {
   nav: NavItem[];
@@ -45,38 +45,66 @@ function initials(name: string): string {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : "")).toUpperCase() || "?";
 }
 
-const ITEM = "flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] transition-colors";
-const ACTIVE = "bg-card font-semibold text-ink shadow-[0_1px_2px_rgba(22,24,29,0.06)] ring-1 ring-line";
-const IDLE = "text-ink-2 hover:bg-card/70 hover:text-ink";
+const ITEM = "flex h-8 items-center gap-2.5 rounded-[9px] px-2.5 text-[13px] transition-colors";
+/** the page you're on: a filled teal pill */
+const ACTIVE = "bg-teal font-semibold text-white";
+const IDLE = "text-frame-text hover:bg-frame-2 hover:text-frame-ink";
 
 /**
- * The app shell (approved design): a light grey sidebar with icons and small
- * section labels, a white active item with a teal icon, and the app as one white
- * panel on the light grey page. On phones the sidebar becomes a menu button.
- * Menu order is the brief's: Dashboard, My Work, Calendar, Clients, Services
- * (Corporate Tax, VAT, Transfer Pricing, E-invoicing, Pillar Two "On hold"),
+ * The app shell (user's reference picture, 9 Dec 2026): the app sits in a dark frame.
+ * The menu is on the dark frame at the left: the FinApt logo, a client search ("/"
+ * jumps to it), the menu items (the page you're on is a filled teal pill; Services
+ * folds open with its five taxes) and the person in a small card at the bottom.
+ * The pages sit in one light rounded panel to the right. On phones the menu is a
+ * button at the top that opens the same menu.
+ * Menu order is the brief's: Dashboard, My Work, Calendar, Clients, Calculator,
+ * Services (Corporate Tax, VAT, Transfer Pricing, E-invoicing, Pillar Two "On hold"),
  * then Proposals, Payments, Team, Settings, Outbox.
  */
 export function AppShell({ nav, userName, roleLabel, demo, preview, children }: Props) {
-  // the top bar (demo or preview) is 30px tall; the laptop sidebar sits below it
+  // the demo or preview strip is 30px tall; the menu and the panel sit below it
   const banner = demo || Boolean(preview);
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [servicesOpen, setServicesOpen] = useState(true);
+  // Services is open on a service page, folded elsewhere, until someone clicks it
+  const [servicesChoice, setServicesChoice] = useState<boolean | null>(null);
   const close = () => setMenuOpen(false);
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   const groupIndex = nav.findIndex((i) => i.kind === "group");
+  const group = nav.find((i): i is NavGroup => i.kind === "group");
+  const onService = group?.items.some((s) => isActive(s.href)) ?? false;
+  const servicesOpen = servicesChoice ?? onService;
+
+  // "/" jumps to the client search (laptop), unless you're already typing somewhere
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      const box = document.getElementById("desk-search");
+      if (!box || box.offsetParent === null) return;
+      e.preventDefault();
+      box.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   const link = (item: NavLink) => {
     const active = isActive(item.href);
     return (
       <li key={item.href}>
         <Link href={item.href} onClick={close} aria-current={active ? "page" : undefined} className={cx(ITEM, active ? ACTIVE : IDLE)}>
-          <Icon name={ICON[item.href] ?? "dashboard"} className={active ? "text-teal" : "text-muted"} />
+          <Icon name={ICON[item.href] ?? "dashboard"} size={16} />
           <span className="flex-1">{item.label}</span>
           {item.count !== undefined && item.count > 0 ? (
-            <span className="min-w-[22px] rounded-full bg-line px-1.5 text-center text-[11.5px] leading-[18px] font-medium text-ink-2">
+            <span
+              className={cx(
+                "min-w-[20px] rounded-full px-1.5 text-center text-[11px] leading-[17px] font-medium tabular-nums",
+                active ? "bg-white/20 text-white" : "bg-frame-2 text-frame-text ring-1 ring-frame-line",
+              )}
+            >
               {item.count}
               {/* read out as "12 open tasks"; a plain number with hidden words, not an aria-label */}
               {item.countLabel ? <span className="sr-only"> {item.countLabel.replace(/^\d+\s*/, "")}</span> : null}
@@ -87,99 +115,114 @@ export function AppShell({ nav, userName, roleLabel, demo, preview, children }: 
     );
   };
 
-  const heading = (label: string) => (
-    <li key={`h-${label}`} className="px-2.5 pt-5 pb-1.5 text-[12px] text-muted">
-      {label}
+  const services = (g: NavGroup) => (
+    <li key={g.label}>
+      <button
+        type="button"
+        onClick={() => setServicesChoice(!servicesOpen)}
+        aria-expanded={servicesOpen}
+        className={cx(ITEM, "w-full", onService && !servicesOpen ? "font-semibold text-frame-ink" : IDLE)}
+      >
+        <Icon name="layers" size={16} />
+        <span className="flex-1 text-left">{g.label}</span>
+        <Icon name="chevronDown" size={13} className={cx("transition-transform", !servicesOpen && "-rotate-90")} />
+      </button>
+      {servicesOpen ? (
+        <ul className="mt-0.5 space-y-0.5">
+          {g.items.map((s) => {
+            const active = isActive(s.href);
+            return (
+              <li key={s.href}>
+                <Link
+                  href={s.href}
+                  onClick={close}
+                  aria-current={active ? "page" : undefined}
+                  className={cx(ITEM, "pl-[38px]", active ? ACTIVE : IDLE, s.onHold && !active && "opacity-60")}
+                >
+                  <span aria-hidden className={cx("size-2 shrink-0 rounded-[3px]", TAX_SQUARE[s.tax])} />
+                  <span className="flex-1">{s.label}</span>
+                  {s.onHold ? (
+                    <span className="text-[11px]">On hold</span>
+                  ) : s.count !== undefined ? (
+                    <span className={cx("text-[12px] tabular-nums", active ? "text-white/80" : "")}>
+                      {s.count}
+                      <span className="sr-only"> open tasks</span>
+                    </span>
+                  ) : null}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
     </li>
   );
 
-  const sidebar = (
+  // rendered twice (laptop menu, phone menu), so ids carry where they are
+  const sidebar = (where: "desk" | "phone") => (
     <nav aria-label="Main" className="flex h-full flex-col">
-      <Link href="/dashboard" onClick={close} className="flex items-center gap-2.5 px-5 pt-5 pb-2">
-        <span aria-hidden className="flex size-[30px] shrink-0 items-center justify-center rounded-[9px] bg-teal text-[14px] font-bold text-white">
+      <Link href="/dashboard" onClick={close} className="flex items-center gap-2.5 px-5 pt-5 pb-1">
+        <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-[8px] bg-teal text-[13px] font-bold text-white">
           F
         </span>
-        <span className="min-w-0">
-          <span className="block text-[15.5px] leading-tight font-semibold">FinApt Tax</span>
-          <span className="block text-[12px] leading-tight text-muted">Staff workspace</span>
-        </span>
+        <span className="text-[15px] font-semibold tracking-tight text-frame-ink">FinApt Tax</span>
       </Link>
 
-      <ul className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
-        {heading("Main menu")}
+      {/* client search (name, TRN or licence number), same as the dashboard's */}
+      <form action="/clients" method="get" role="search" className="relative mx-3 mt-4">
+        <label htmlFor={`${where}-search`} className="sr-only">
+          Search clients
+        </label>
+        <Icon name="search" size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-frame-text" />
+        <input
+          id={`${where}-search`}
+          name="q"
+          type="search"
+          placeholder="Search clients"
+          className="h-8 w-full rounded-[9px] border border-frame-line bg-frame-2 pr-8 pl-8 text-[12.5px] text-frame-ink placeholder:text-frame-text focus:border-teal focus:outline-none focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
+        />
+        {where === "desk" ? (
+          <kbd aria-hidden className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-[5px] border border-frame-line px-1.5 font-sans text-[10.5px] leading-[16px] text-frame-text">
+            /
+          </kbd>
+        ) : null}
+      </form>
+
+      <div aria-hidden className="mx-4 mt-4 border-t border-frame-line" />
+
+      <ul className="flex-1 space-y-0.5 overflow-y-auto px-3 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {nav.map((item, i) => {
-          if (item.kind === "link") {
-            // everything after the Services group sits under "Business"
-            return i === groupIndex + 1 && groupIndex >= 0 ? [heading("Business"), link(item)] : link(item);
-          }
-          return (
-            <li key={item.label}>
-              <button
-                type="button"
-                onClick={() => setServicesOpen((v) => !v)}
-                aria-expanded={servicesOpen}
-                title={servicesOpen ? "Hide services" : "Show services"}
-                className="group flex w-full items-center justify-between px-2.5 pt-5 pb-1.5 text-[12px] text-muted hover:text-ink-2"
-              >
-                {item.label}
-                <span aria-hidden className={cx("text-[10px] opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100", servicesOpen ? "" : "-rotate-90")}>
-                  ▾
-                </span>
-              </button>
-              {servicesOpen ? (
-                <ul className="space-y-0.5">
-                  {item.items.map((s) => {
-                    const active = isActive(s.href);
-                    return (
-                      <li key={s.href}>
-                        <Link
-                          href={s.href}
-                          onClick={close}
-                          aria-current={active ? "page" : undefined}
-                          className={cx(ITEM, active ? ACTIVE : IDLE, s.onHold && !active && "text-faint")}
-                        >
-                          <span aria-hidden className="flex size-[18px] items-center justify-center">
-                            <span className={cx("size-3 rounded-[4px]", TAX_SQUARE[s.tax], s.onHold && "opacity-70")} />
-                          </span>
-                          <span className="flex-1">{s.label}</span>
-                          {s.onHold ? (
-                            <span className="rounded-full bg-line px-1.5 text-[11px] leading-[18px] font-medium text-muted">On hold</span>
-                          ) : s.count !== undefined ? (
-                            <span className="text-[13px] text-muted tabular-nums">
-                              {s.count}
-                              <span className="sr-only"> open tasks</span>
-                            </span>
-                          ) : null}
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null}
-            </li>
-          );
+          if (item.kind === "group") return services(item);
+          // a thin line before the business pages (Proposals onwards)
+          return i === groupIndex + 1 && groupIndex >= 0
+            ? [
+                <li key="line" aria-hidden className="mx-1 my-2.5 border-t border-frame-line" />,
+                link(item),
+              ]
+            : link(item);
         })}
       </ul>
 
-      <div className="mx-3 flex items-center gap-2.5 border-t border-line px-1.5 py-3.5">
-        <Link href="/account" onClick={close} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px]">
-          <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-teal-soft text-[12px] font-semibold text-teal-strong">
+      {/* the person */}
+      <div className="m-3 mt-0 flex items-center gap-1.5 rounded-[12px] bg-frame-2 p-1.5 ring-1 ring-frame-line">
+        <Link href="/account" onClick={close} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[8px] p-0.5">
+          <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-teal/20 text-[11.5px] font-semibold text-teal">
             {initials(userName)}
           </span>
           <span className="min-w-0">
-            <span className="block truncate text-[13.5px] leading-tight font-semibold">{userName}</span>
-            <span className="block truncate text-[12px] leading-tight text-muted">{roleLabel}</span>
+            <span className="block truncate text-[13px] leading-tight font-semibold text-frame-ink">{userName}</span>
+            <span className="block truncate text-[11.5px] leading-tight text-frame-text">{roleLabel}</span>
           </span>
         </Link>
         {preview ? (
-          <Link href="/setup" onClick={close} className="shrink-0 text-[12px] text-muted hover:text-ink hover:underline">
+          <Link href="/setup" onClick={close} className="shrink-0 px-1.5 text-[12px] text-frame-text hover:text-frame-ink hover:underline">
             Connect
           </Link>
         ) : (
           <form action={signOut} className="shrink-0">
-            <button type="submit" className="flex items-center gap-1 rounded-[8px] px-1.5 py-1 text-[12px] text-muted hover:bg-card hover:text-ink">
-              <Icon name="logout" size={15} />
-              Log out
+            <button type="submit" title="Log out" className="flex size-8 items-center justify-center rounded-[8px] text-frame-text hover:bg-frame hover:text-frame-ink">
+              <Icon name="logout" size={16} />
+              <span className="sr-only">Log out</span>
             </button>
           </form>
         )}
@@ -188,52 +231,62 @@ export function AppShell({ nav, userName, roleLabel, demo, preview, children }: 
   );
 
   return (
-    <div className="min-h-screen">
+    <div data-shell className="min-h-screen bg-frame">
       {preview ??
         (demo ? (
-          <div className="sticky top-0 z-40 bg-amber-bg px-4 py-1.5 text-center text-[12px] font-medium text-amber-fg" data-testid="demo-banner">
+          <div className="sticky top-0 z-40 bg-amber-bg px-4 py-1.5 text-center text-[12px] leading-[18px] font-medium text-amber-fg" data-testid="demo-banner">
             DEMO DATA: every client, task and invoice here is fake. Remove it with <code>npm run seed:reset</code>.
           </div>
         ) : null)}
 
-      <div className="lg:p-2.5">
-        <div className={cx("flex bg-card lg:rounded-card lg:border lg:border-line", banner ? "min-h-[calc(100vh-30px)] lg:min-h-[calc(100vh-50px)]" : "min-h-screen lg:min-h-[calc(100vh-20px)]")}>
-          {/* laptop: the sidebar, inside the white panel */}
-          <aside className="hidden w-[236px] shrink-0 border-r border-line bg-soft lg:block lg:rounded-l-card">
-            <div className={cx("sticky", banner ? "top-[40px] h-[calc(100vh-50px)]" : "top-2.5 h-[calc(100vh-20px)]")}>{sidebar}</div>
-          </aside>
+      <div className="lg:flex">
+        {/* laptop: the menu, on the dark frame */}
+        <aside className="hidden w-[228px] shrink-0 lg:block">
+          <div className={cx("sticky", banner ? "top-[30px] h-[calc(100vh-30px)]" : "top-0 h-screen")}>{sidebar("desk")}</div>
+        </aside>
 
-          <div className="min-w-0 flex-1">
-            {/* phone: top bar + menu button */}
-            <header className={cx("sticky z-20 flex h-14 items-center justify-between border-b border-line bg-card px-4 lg:hidden", banner ? "top-[30px]" : "top-0")}>
-              <Link href="/dashboard" className="flex items-center gap-2.5">
-                <span aria-hidden className="flex size-7 items-center justify-center rounded-[8px] bg-teal text-[13px] font-bold text-white">
-                  F
-                </span>
-                <span className="text-[15px] font-semibold">FinApt Tax</span>
-              </Link>
-              <button
-                type="button"
-                onClick={() => setMenuOpen(true)}
-                aria-label="Open menu"
-                aria-expanded={menuOpen}
-                className="flex size-9 items-center justify-center rounded-[10px] border border-line bg-card text-ink"
-              >
-                <Icon name="menu" />
-              </button>
-            </header>
+        <div className="min-w-0 flex-1 lg:py-2.5 lg:pr-2.5">
+          {/* phone: top bar + menu button, on the dark frame */}
+          <header className={cx("sticky z-20 flex h-14 items-center justify-between bg-frame px-4 lg:hidden", banner ? "top-[30px]" : "top-0")}>
+            <Link href="/dashboard" className="flex items-center gap-2.5">
+              <span aria-hidden className="flex size-7 items-center justify-center rounded-[8px] bg-teal text-[13px] font-bold text-white">
+                F
+              </span>
+              <span className="text-[15px] font-semibold text-frame-ink">FinApt Tax</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open menu"
+              aria-expanded={menuOpen}
+              className="flex size-9 items-center justify-center rounded-[10px] bg-frame-2 text-frame-ink ring-1 ring-frame-line"
+            >
+              <Icon name="menu" />
+            </button>
+          </header>
 
-            <main className="px-4 py-6 sm:px-7 lg:pt-6 lg:pb-10">
-              <div className="mx-auto max-w-[1320px]">{children}</div>
-            </main>
-          </div>
+          {/* the pages: one light rounded panel. On laptops it fills the screen and stays
+              put; only what's inside it scrolls (no visible scroll bar, the user's choice).
+              A page part marked data-fill (the calendar) takes the panel's leftover height. */}
+          <main
+            data-panel
+            className={cx(
+              "mx-1.5 mb-1.5 rounded-[16px] bg-card lg:mx-0 lg:mb-0 lg:overflow-y-auto lg:overscroll-contain lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden",
+              banner ? "min-h-[calc(100vh-92px)] lg:h-[calc(100vh-50px)] lg:min-h-0" : "min-h-[calc(100vh-62px)] lg:h-[calc(100vh-20px)] lg:min-h-0",
+            )}
+          >
+            {/* laptops: everything inside the panel 10% smaller (user, 9 Dec 2026) */}
+            <div className="flex min-h-full flex-col px-4 py-5 sm:px-7 lg:pt-6 lg:pb-8 lg:[zoom:0.9]">
+              <div className="mx-auto w-full max-w-[1320px] flex-1 lg:max-w-[1460px] xl:has-[>[data-fill]]:flex xl:has-[>[data-fill]]:flex-col">{children}</div>
+            </div>
+          </main>
         </div>
       </div>
 
       {menuOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <button type="button" aria-label="Close menu" className="absolute inset-0 bg-ink/30" onClick={close} />
-          <div className="absolute inset-y-0 left-0 w-[260px] max-w-[85vw] bg-soft">{sidebar}</div>
+          <button type="button" aria-label="Close menu" className="absolute inset-0 bg-black/50" onClick={close} />
+          <div className="absolute inset-y-0 left-0 w-[260px] max-w-[85vw] bg-frame">{sidebar("phone")}</div>
         </div>
       ) : null}
     </div>
