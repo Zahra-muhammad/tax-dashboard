@@ -101,7 +101,7 @@ export const TAX_PAGE: Record<string, string> = {
   P2: "pillar-two",
 };
 
-export type HitKind = "page" | "date" | "client" | "contact" | "task" | "service" | "proposal" | "invoice";
+export type HitKind = "page" | "date" | "client" | "contact" | "task" | "service" | "proposal" | "invoice" | "document" | "rule" | "person";
 
 export interface SearchHit {
   kind: HitKind;

@@ -1,11 +1,13 @@
 /**
  * "Search everything" (user, 9 Dec 2026: "clients, services, dates, anything"): one box
  * that finds clients (name, trade name, TRN, licence number), their contacts, services,
- * tasks, proposals, invoices and dates. It always reads as the logged-in person, so
- * the database's row rules (RLS) decide what each person can find.
+ * tasks, proposals, invoices, documents and dates; for the Admin and the Head also tax
+ * rules and the team. It always reads as the logged-in person, so the database's row
+ * rules (RLS) decide what each person can find.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import type { Role } from "@/lib/auth/permissions";
 import { rowsOf } from "@/lib/data/must";
 import { formatAed } from "@/lib/money";
 import { OPEN_TASK_STATUSES } from "@/lib/tasks";
@@ -64,6 +66,36 @@ const invoiceRow = z.object({
   client: named,
 });
 
+const documentRow = z.object({
+  id: z.string(),
+  doc_type: z.string(),
+  file_name: z.string().nullable(),
+  expiry_date: z.string().nullable(),
+  client: z.object({ id: z.string(), legal_name: z.string(), archived_at: z.string().nullable() }).nullable(),
+});
+const ruleRow = z.object({
+  id: z.string(),
+  key: z.string(),
+  name: z.string(),
+  category: z.string(),
+  legal_reference: z.string(),
+  effective_from: z.string(),
+  effective_to: z.string().nullable(),
+  confirmed_by_tax_team: z.boolean(),
+});
+const personRow = z.object({ id: z.string(), full_name: z.string(), email: z.string(), role: z.string() });
+
+const RULE_CATEGORY: Record<string, string> = {
+  CT: "Corporate Tax",
+  VAT: "VAT",
+  PROCEDURES: "Procedures",
+  PENALTIES: "Penalties",
+  TP: "Transfer Pricing",
+  EINV: "E-invoicing",
+  P2: "Pillar Two",
+};
+const ROLE_NAME: Record<string, string> = { admin: "Admin", head: "Head of department", staff: "Staff" };
+
 const TASK_COLUMNS = "id, period_label, status, legal_deadline, client:clients(legal_name), service:services(code, name, short_name)";
 const INVOICE_COLUMNS = "id, invoice_no, status, total_fils, due_at, description, client:clients(legal_name)";
 
@@ -84,7 +116,7 @@ function openFirst(a: z.infer<typeof taskRow>, b: z.infer<typeof taskRow>): numb
   return open(a) - open(b) || (a.legal_deadline ?? "9999").localeCompare(b.legal_deadline ?? "9999");
 }
 
-export async function searchEverything(supabase: SupabaseClient, q: string, today: IsoDate): Promise<SearchGroup[]> {
+export async function searchEverything(supabase: SupabaseClient, q: string, today: IsoDate, role: Role): Promise<SearchGroup[]> {
   const like = likePattern(q);
   const date = parseDateQuery(q, today);
   if (!like && !date) return [];
@@ -124,7 +156,9 @@ export async function searchEverything(supabase: SupabaseClient, q: string, toda
   if (!like) return groups;
 
   // 2. things matched by their own words
-  const [clientsRes, contactsRes, servicesRes] = await Promise.all([
+  const lead = role === "admin" || role === "head";
+  const none = Promise.resolve({ data: [], error: null });
+  const [clientsRes, contactsRes, servicesRes, documentsRes, rulesRes, peopleRes] = await Promise.all([
     supabase
       .from("clients")
       .select("id, legal_name, trade_name, ct_trn, vat_trn, trade_license_no")
@@ -139,10 +173,35 @@ export async function searchEverything(supabase: SupabaseClient, q: string, toda
       .or(`name.ilike.${like},email.ilike.${like},phone.ilike.${like}`)
       .limit(8),
     supabase.from("services").select("id, code, tax, name, short_name, enabled").is("archived_at", null).or(`code.ilike.${like},name.ilike.${like},short_name.ilike.${like}`).order("sort_order").limit(50),
+    supabase
+      .from("client_documents")
+      .select("id, doc_type, file_name, expiry_date, client:clients(id, legal_name, archived_at)")
+      .is("archived_at", null)
+      .or(`doc_type.ilike.${like},file_name.ilike.${like}`)
+      .order("received_at", { ascending: false })
+      .limit(8),
+    // the rules and the team: only the Admin and the Head have those pages
+    lead
+      ? supabase
+          .from("tax_rules")
+          .select("id, key, name, category, legal_reference, effective_from, effective_to, confirmed_by_tax_team")
+          .is("archived_at", null)
+          .or(`name.ilike.${like},key.ilike.${like},legal_reference.ilike.${like}`)
+          .order("effective_from", { ascending: false })
+          .limit(30)
+      : none,
+    lead
+      ? supabase.from("profiles").select("id, full_name, email, role").is("archived_at", null).eq("active", true).or(`full_name.ilike.${like},email.ilike.${like}`).order("full_name").limit(5)
+      : none,
   ]);
   const clients = z.array(clientRow).parse(rowsOf(clientsRes));
   const contacts = z.array(contactRow).parse(rowsOf(contactsRes)).filter((c) => c.client && !c.client.archived_at);
   const services = z.array(serviceRow).parse(rowsOf(servicesRes));
+  const documents = z.array(documentRow).parse(rowsOf(documentsRes)).filter((d) => d.client && !d.client.archived_at);
+  // the version in force today first, then the newest
+  const inForce = (r: z.infer<typeof ruleRow>) => r.effective_from <= today && (r.effective_to === null || today <= r.effective_to);
+  const rules = z.array(ruleRow).parse(rowsOf(rulesRes)).sort((a, b) => Number(inForce(b)) - Number(inForce(a)));
+  const people = z.array(personRow).parse(rowsOf(peopleRes));
 
   // 3. work linked to those clients or services, or matched by its own number
   const clientIds = clients.map((c) => c.id);
@@ -222,5 +281,42 @@ export async function searchEverything(supabase: SupabaseClient, q: string, toda
     })),
   );
   push("Invoices", invoices.map(invoiceHit));
+  push(
+    "Documents",
+    documents.slice(0, 5).map((d) => ({
+      kind: "document",
+      key: `document:${d.id}`,
+      title: d.doc_type,
+      sub: [d.client?.legal_name, d.file_name, d.expiry_date ? `expires ${formatDate(d.expiry_date as IsoDate)}` : null].filter(Boolean).join(" · "),
+      href: `/clients/${d.client?.id ?? ""}?tab=documents`,
+    })),
+  );
+  push(
+    "Tax rules",
+    rules.slice(0, 5).map((r) => ({
+      kind: "rule",
+      key: `rule:${r.id}`,
+      title: r.name,
+      sub: [
+        RULE_CATEGORY[r.category] ?? r.category,
+        r.legal_reference || null,
+        r.effective_to ? `${formatDate(r.effective_from as IsoDate)} to ${formatDate(r.effective_to as IsoDate)}` : `from ${formatDate(r.effective_from as IsoDate)}`,
+        r.confirmed_by_tax_team ? "Confirmed" : "Not confirmed",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      href: `/settings/rules#rule-${r.id}`,
+    })),
+  );
+  push(
+    "Team",
+    people.map((p) => ({
+      kind: "person",
+      key: `person:${p.id}`,
+      title: p.full_name,
+      sub: [ROLE_NAME[p.role] ?? p.role, p.email, "their open tasks"].join(" · "),
+      href: `/tasks?assignee=${p.id}`,
+    })),
+  );
   return groups;
 }

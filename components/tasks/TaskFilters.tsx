@@ -63,6 +63,7 @@ export function TaskFilters({
         {assignees ? (
           <Select name="assignee" defaultValue={params.assignee ?? ""} aria-label="Assignee">
             <option value="">Anyone</option>
+            <option value="none">Not assigned</option>
             {assignees.map((a) => (
               <option key={a.value} value={a.value}>
                 {a.label}
@@ -74,7 +75,7 @@ export function TaskFilters({
         )}
         <Input name="due_from" type="date" defaultValue={params.due_from ?? ""} aria-label="Due from" />
         <Input name="due_to" type="date" defaultValue={params.due_to ?? ""} aria-label="Due to" />
-        <button type="submit" className="h-9 rounded-[9px] bg-teal px-4 text-[12.5px] font-medium text-white hover:bg-teal-hover">
+        <button type="submit" className="h-9 rounded-[9px] bg-azure px-4 text-[12.5px] font-medium text-white hover:bg-azure-hover">
           Filter
         </button>
       </form>

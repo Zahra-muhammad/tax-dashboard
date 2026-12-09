@@ -4,45 +4,47 @@
 @import "tailwindcss";
 
 /*
- * FinApt Tax design tokens (approved design, 26 Nov 2026):
- * a light grey page, a soft grey sidebar, white panels with thin borders,
- * soft grey summary cards, 14–16px corners, Inter, ONE teal accent
- * (primary buttons, the active menu icon). No gradients, no heavy shadows.
- * The calculator (Phase 8) uses the same values.
+ * FinApt Tax design tokens. Colours from the user's palette (9 Dec 2026): Onyx
+ * (#000000, #141414) for the frame and menu outside, Charcoal (#2B2B2B) for its
+ * lines, Paper White for the panel that holds the pages, ONE Dark Azure accent
+ * (#00638E: primary buttons, the menu's current page) and Light Azure (#BFD8E3)
+ * for soft highlights. The palette's gradient is not used: no gradients, no heavy
+ * shadows. 14–16px corners, Inter. The calculator (Phase 8) uses the same values.
  */
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
   /* page, panels, lines */
-  --color-canvas: #e9ebef; /* the page */
+  --color-canvas: #eef3f6; /* the page */
   --color-card: #ffffff; /* panels */
-  --color-soft: #f7f8fa; /* soft grey cards, the sidebar */
-  --color-line: #ecedf0; /* thin borders */
-  --color-divider: #f0f1f3; /* rows inside a panel */
-  --color-line-strong: #dcdfe4; /* inputs */
-  --color-track: #ecedf0; /* empty part of a progress bar */
-  --color-hover: #f4f5f7;
+  --color-soft: #f5f8fa; /* soft grey cards, the sidebar */
+  --color-line: #e6ebee; /* thin borders */
+  --color-divider: #eef2f4; /* rows inside a panel */
+  --color-line-strong: #d5dde2; /* inputs */
+  --color-track: #e6ebee; /* empty part of a progress bar */
+  --color-hover: #f2f6f8;
 
   /* text */
-  --color-ink: #16181d;
-  --color-ink-2: #4b5160; /* menu items, secondary dark text */
+  --color-ink: #141414; /* Onyx */
+  --color-ink-2: #2b2b2b; /* Charcoal: secondary dark text */
   --color-muted: #8c919c; /* grey text */
   --color-faint: #a9aeb8;
   --color-ghost: #c9cdd4; /* days outside the month */
   --color-on-ink: #ffffff; /* text on an ink background (selected chips, today) */
 
   /* the dark frame round the app and its menu (user's reference picture, 9 Dec 2026) */
-  --color-frame: #131417;
-  --color-frame-2: #1d1e23; /* search box, hover, the person's card */
-  --color-frame-line: #2b2d33;
-  --color-frame-text: #9a9fa9; /* menu items */
-  --color-frame-ink: #f1f2f4; /* the logo name, hovered items */
+  --color-frame: #000000; /* Onyx */
+  --color-frame-2: #141414; /* Onyx: search box, hover, the person's card */
+  --color-frame-line: #2b2b2b; /* Charcoal */
+  --color-frame-text: #a3a3a3; /* menu items */
+  --color-frame-ink: #ffffff; /* Paper White: the logo name, hovered items */
 
-  /* the one accent */
-  --color-teal: #14b8a6;
-  --color-teal-hover: #0fa594;
-  --color-teal-strong: #0e8a7b; /* teal text on white */
-  --color-teal-soft: #e7f8f6;
+  /* the one accent: Dark Azure (the user's palette, 9 Dec 2026; no gradients) */
+  --color-azure: #00638e; /* Dark Azure: primary buttons, the menu's current page */
+  --color-azure-hover: #00577d;
+  --color-azure-strong: #00638e; /* azure text on white (6.6:1) */
+  --color-azure-soft: #e5eff4; /* a tint of Light Azure: soft highlights */
+  --color-azure-light: #bfd8e3; /* Light Azure: rings, text on the dark menu */
 
   /* one colour dot per tax */
   --color-tax-ct: #c9a35a;
@@ -131,8 +133,12 @@ body::-webkit-scrollbar {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-teal);
+  outline: 2px solid var(--color-azure);
   outline-offset: 2px;
+}
+/* a box that shows its focus another way (the search window's box sits in a framed bar) */
+[data-focus="self"]:focus-visible {
+  outline: none;
 }
 
 /*

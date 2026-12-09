@@ -26,7 +26,7 @@ export function Upload(props: {
   onRemove: (id: string) => void;
   currency?: CurrencyChoice;
   onCurrency?: (c: CurrencyChoice) => void;
-  /** FinApt: "client" = each file is also kept with the client's documents; "none" = a quick check, nothing saved. */
+  /** FinApt: "client" = each file is also kept with the client's documents; "none" = a quick check, kept only with "Save to a client". */
   storage?: 'client' | 'none';
   /** FinApt: documents already stored with the saved calculation. */
   stored?: { id: string; fileName: string }[];
@@ -52,7 +52,7 @@ export function Upload(props: {
       step="1."
       title="Upload files"
       intro={`Add the financial statements and trial balance. The general ledger, VAT returns and related-parties list are optional. Files are read in this browser.${
-        props.storage === 'client' ? " Each file is also kept with the client's documents (private storage)." : ' Nothing is saved: this is a quick check.'
+        props.storage === 'client' ? " Each file is also kept with the client's documents (private storage)." : ' Nothing is kept until you use “Save to a client”: this is a quick check.'
       }`}
     >
       <div

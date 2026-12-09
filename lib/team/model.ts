@@ -39,6 +39,7 @@ export function thisWeek(today: IsoDate): { from: IsoDate; to: IsoDate } {
 function hrefFor(q: Partial<TaskQuery> & { filter: TaskQuery["filter"] }): string {
   const p = new URLSearchParams({ filter: q.filter });
   if (q.assigneeId) p.set("assignee", q.assigneeId);
+  else if (q.unassigned) p.set("assignee", "none");
   if (q.dueFrom) p.set("due_from", q.dueFrom);
   if (q.dueTo) p.set("due_to", q.dueTo);
   return `/tasks?${p.toString()}`;
@@ -48,7 +49,8 @@ function cells(rows: TaskRow[], assigneeId: string | null, ctx: FilterContext) {
   const week = thisWeek(ctx.today);
   const cell = (q: Omit<TaskQuery, "assigneeId">): WorkloadCell => ({
     count: applyTaskQuery(rows, { ...q, assigneeId }, ctx).length,
-    href: assigneeId ? hrefFor({ ...q, assigneeId }) : hrefFor(q),
+    // the "Not assigned" row opens the list of tasks nobody has (not everyone's)
+    href: assigneeId ? hrefFor({ ...q, assigneeId }) : hrefFor({ ...q, unassigned: true }),
   });
   return {
     open: cell({ filter: "open" }),

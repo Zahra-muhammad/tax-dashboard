@@ -141,6 +141,8 @@ export interface TaskQuery {
   serviceId?: string | null;
   clientId?: string | null;
   assigneeId?: string | null;
+  /** only tasks nobody is assigned to (the Team page's "Not assigned" row) */
+  unassigned?: boolean;
   q?: string | null;
   dueFrom?: string | null;
   dueTo?: string | null;
@@ -154,6 +156,7 @@ export function applyTaskQuery(rows: TaskRow[], query: TaskQuery, ctx: FilterCon
     .filter((t) => !query.serviceId || t.service_id === query.serviceId)
     .filter((t) => !query.clientId || t.client_id === query.clientId)
     .filter((t) => !query.assigneeId || t.assignee_id === query.assigneeId)
+    .filter((t) => !query.unassigned || !t.assignee_id)
     .filter((t) => !q || t.client_name.toLowerCase().includes(q) || t.service_name.toLowerCase().includes(q))
     .filter((t) => !query.dueFrom || (t.legal_deadline !== null && t.legal_deadline >= query.dueFrom))
     .filter((t) => !query.dueTo || (t.legal_deadline !== null && t.legal_deadline <= query.dueTo))

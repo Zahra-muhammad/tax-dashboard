@@ -17,6 +17,8 @@ export function taskQueryFrom(sp: Record<string, string | string[] | undefined>,
       serviceId: uuid(params.service),
       clientId: uuid(params.client) ?? defaults.clientId ?? null,
       assigneeId: uuid(params.assignee) ?? defaults.assigneeId ?? null,
+      // "assignee=none": the tasks nobody is assigned to
+      unassigned: params.assignee === "none",
       q: params.q ?? null,
       dueFrom: date(params.due_from),
       dueTo: date(params.due_to),

@@ -77,7 +77,7 @@ export default async function OutboxPage() {
                     <div className="mt-3 space-y-2">
                       {r.client && r.client_id ? (
                         <p className="text-[13px]">
-                          Client: <Link className="text-teal-strong underline" href={`/clients/${r.client_id}`}>{r.client.legal_name}</Link>
+                          Client: <Link className="text-azure-strong underline" href={`/clients/${r.client_id}`}>{r.client.legal_name}</Link>
                         </p>
                       ) : null}
                       {/* the email as the client would see it: a sandboxed frame runs no scripts and can't reach the app */}

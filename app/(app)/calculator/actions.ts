@@ -10,6 +10,8 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { CALC_FOR_SERVICE, loadCalculation, loadCalculatorRules, loadCalculatorTask } from "@/lib/data/calculator";
 import { friendlyError, logError } from "@/lib/log-error";
 import { createClient } from "@/lib/supabase/server";
+import { likePattern } from "@/lib/search/query";
+import { OPEN_TASK_STATUSES } from "@/lib/tasks";
 import { dubaiToday } from "@/lib/tax-rules/dates";
 
 export type CalcActionResult =
@@ -210,4 +212,97 @@ export async function clientRecordOffer(calcId: string): Promise<{ field: Record
   const r = await recomputeSaved(calcId);
   if ("error" in r) return [];
   return Object.entries(recordValues(r.done)).map(([field, value]) => ({ field: field as RecordField, value: value as number | string }));
+}
+
+/** A CT or VAT return a quick calculation can be saved to. */
+export interface ReturnChoice {
+  taskId: string;
+  /** "Corporate Tax return · FY 2025" */
+  label: string;
+  type: "ct" | "vat";
+  deadline: string | null;
+  /** the latest saved version's status, or null when nothing is saved yet */
+  calcStatus: string | null;
+}
+
+export interface ClientChoice {
+  id: string;
+  name: string;
+  trns: string;
+  returns: ReturnChoice[];
+}
+
+const returnTaskRow = z.object({
+  id: z.string(),
+  client_id: z.string(),
+  period_label: z.string().nullable(),
+  legal_deadline: z.string().nullable(),
+  service: z.object({ code: z.string(), short_name: z.string() }).nullable(),
+});
+
+/**
+ * "Save to a client" in the quick calculator (user, 9 Dec 2026): clients whose name or
+ * TRN matches, each with its CT and VAT returns that are not filed yet. Reads as the
+ * logged-in person, so they only see what they may see.
+ */
+export async function findReturnsForCalculator(input: string): Promise<{ ok: true; clients: ClientChoice[] } | { ok: false; error: string }> {
+  await getCurrentUser();
+  const q = z.string().trim().max(100).safeParse(input);
+  const like = q.success ? likePattern(q.data) : null;
+  if (!like) return { ok: true, clients: [] };
+  const supabase = await createClient();
+  const [clientsRes, servicesRes] = await Promise.all([
+    supabase
+      .from("clients")
+      .select("id, legal_name, ct_trn, vat_trn")
+      .is("archived_at", null)
+      .or(`legal_name.ilike.${like},trade_name.ilike.${like},ct_trn.ilike.${like},vat_trn.ilike.${like}`)
+      .order("legal_name")
+      .limit(8),
+    supabase.from("services").select("id, code").in("code", Object.keys(CALC_FOR_SERVICE)),
+  ]);
+  if (clientsRes.error || servicesRes.error) return { ok: false, error: "The clients couldn't be read. Please try again." };
+  const clients = z.array(z.object({ id: z.string(), legal_name: z.string(), ct_trn: z.string().nullable(), vat_trn: z.string().nullable() })).parse(clientsRes.data ?? []);
+  const serviceIds = (servicesRes.data ?? []).map((s) => String(s.id));
+  if (!clients.length || !serviceIds.length) return { ok: true, clients: clients.map((c) => ({ id: c.id, name: c.legal_name, trns: trnText(c), returns: [] })) };
+
+  const tasksRes = await supabase
+    .from("tasks")
+    .select("id, client_id, period_label, legal_deadline, service:services!tasks_service_id_fkey(code, short_name)")
+    .in("client_id", clients.map((c) => c.id))
+    .in("service_id", serviceIds)
+    .in("status", [...OPEN_TASK_STATUSES])
+    .is("filed_at", null)
+    .is("archived_at", null)
+    .order("legal_deadline", { ascending: true, nullsFirst: false });
+  if (tasksRes.error) return { ok: false, error: "The returns couldn't be read. Please try again." };
+  const tasks = z.array(returnTaskRow).parse(tasksRes.data ?? []);
+  const calcsRes = tasks.length
+    ? await supabase.from("calculations").select("task_id, status, version").in("task_id", tasks.map((t) => t.id)).is("archived_at", null).order("version", { ascending: false })
+    : { data: [], error: null };
+  if (calcsRes.error) return { ok: false, error: "The returns couldn't be read. Please try again." };
+  const latest = new Map<string, string>();
+  for (const c of calcsRes.data ?? []) if (!latest.has(String(c.task_id))) latest.set(String(c.task_id), String(c.status));
+
+  return {
+    ok: true,
+    clients: clients.map((c) => ({
+      id: c.id,
+      name: c.legal_name,
+      trns: trnText(c),
+      returns: tasks
+        .filter((t) => t.client_id === c.id && t.service && CALC_FOR_SERVICE[t.service.code])
+        .map((t) => ({
+          taskId: t.id,
+          label: t.period_label ? `${t.service?.short_name} · ${t.period_label}` : (t.service?.short_name ?? "Return"),
+          type: CALC_FOR_SERVICE[t.service?.code ?? ""] ?? "ct",
+          deadline: t.legal_deadline,
+          calcStatus: latest.get(t.id) ?? null,
+        })),
+    })),
+  };
+}
+
+function trnText(c: { ct_trn: string | null; vat_trn: string | null }): string {
+  return [c.ct_trn ? `CT TRN ${c.ct_trn}` : null, c.vat_trn ? `VAT TRN ${c.vat_trn}` : null].filter(Boolean).join(" · ");
 }

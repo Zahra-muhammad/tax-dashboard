@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { CalculatorApp } from "@/components/calculator/CalculatorApp";
+import { ClientCrumbs } from "@/components/clients/ClientProfileHeader";
 import { getCurrentUser } from "@/lib/auth/session";
 import { loadCalculatorPage } from "@/lib/data/calculator";
 import { createClient } from "@/lib/supabase/server";
@@ -38,12 +38,15 @@ export default async function TaskCalculatorPage({ params }: PageProps<"/tasks/[
 
   return (
     <>
-      <p className="mb-3 text-[13px] text-muted">
-        <Link href={`/tasks/${task.id}`} className="hover:underline">
-          ← {task.client.legal_name} · {task.service.short_name}
-          {task.period_label ? ` · ${task.period_label}` : ""}
-        </Link>
-      </p>
+      {/* part of the client's profile: its calculations are listed there too */}
+      <ClientCrumbs
+        client={{ id: task.client_id, legal_name: task.client.legal_name }}
+        trail={[
+          { label: "Calculations", href: `/clients/${task.client_id}?tab=calculations` },
+          { label: task.period_label ? `${task.service.short_name} · ${task.period_label}` : task.service.short_name, href: `/tasks/${task.id}` },
+          { label: "Calculator" },
+        ]}
+      />
       <CalculatorApp
         key={task.id}
         mode="task"

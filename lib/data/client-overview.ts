@@ -18,15 +18,6 @@ import { OPEN_TASK_STATUSES } from "@/lib/tasks";
 import type { IsoDate } from "@/lib/tax-rules/dates";
 import { rowsOf } from "./must";
 
-export interface StageBar {
-  taskId: string;
-  service: string;
-  tax: string;
-  period: string | null;
-  stages: string[];
-  stage: string;
-}
-
 export interface ClientOverview {
   steps: OnboardingStep[];
   waiting: WaitingSummary;
@@ -36,7 +27,6 @@ export interface ClientOverview {
   openInvoices: number;
   changes: ChangeEntry[];
   activity: ActivityItem[];
-  stageBars: StageBar[];
 }
 
 const CHANNEL: Record<string, ActivityItem["kind"]> = { email: "email", call: "call", meeting: "meeting", whatsapp: "message" };
@@ -67,7 +57,7 @@ export async function loadClientOverview(
     supabase.from("proposals").select("accepted_at").eq("client_id", id).eq("status", "accepted").not("accepted_at", "is", null).is("archived_at", null).order("accepted_at").limit(1),
     supabase
       .from("tasks")
-      .select("id, stage, status, period_label, legal_deadline, started_at, last_update_at, fta_query_reply_by, created_at, service:services!tasks_service_id_fkey(short_name, tax, tracker:tracker_types(stages))")
+      .select("id, stage, status, period_label, legal_deadline, started_at, last_update_at, fta_query_reply_by, created_at, service:services!tasks_service_id_fkey(short_name, tax)")
       .eq("client_id", id)
       .is("archived_at", null)
       .order("created_at"),
@@ -92,7 +82,7 @@ export async function loadClientOverview(
     last_update_at: string;
     fta_query_reply_by: string | null;
     created_at: string;
-    service: { short_name: string; tax: string; tracker: { stages: string[] } | null } | null;
+    service: { short_name: string; tax: string } | null;
   };
   const tasks = rowsOf(tasksRes) as unknown as TaskRaw[];
   const taskIds = tasks.map((t) => t.id);
@@ -202,6 +192,5 @@ export async function loadClientOverview(
     openInvoices: owing.length,
     changes: whatChanged(audit, 4),
     activity: sortActivity(items, 15),
-    stageBars: open.map((t) => ({ taskId: t.id, service: t.service?.short_name ?? "Work", tax: t.service?.tax ?? "CT", period: t.period_label, stages: t.service?.tracker?.stages ?? [t.stage], stage: t.stage })),
   };
 }

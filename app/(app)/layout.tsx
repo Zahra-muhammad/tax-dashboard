@@ -33,7 +33,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     counts: parseNavCounts(counts.data),
   });
   return (
-    <AppShell nav={nav} userName={user.full_name} roleLabel={ROLE_LABELS[user.role]} demo={demo.data?.value === true}>
+    <AppShell nav={nav} role={user.role} userName={user.full_name} roleLabel={ROLE_LABELS[user.role]} demo={demo.data?.value === true}>
       {children}
     </AppShell>
   );

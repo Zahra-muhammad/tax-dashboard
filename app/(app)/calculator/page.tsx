@@ -9,9 +9,10 @@ export const metadata: Metadata = { title: "Quick calculator" };
 export const dynamic = "force-dynamic";
 
 /**
- * A standalone CT & VAT calculator for quick checks. Nothing is saved to a client: to save a
- * calculation, open the calculator from a CT or VAT return task. Pillar Two (DMTT) is not
- * built while it is under review.
+ * A standalone CT & VAT calculator for quick checks. Nothing is kept until "Save to a client"
+ * (user, 9 Dec 2026) puts it on one of the client's CT or VAT returns as a new version, with
+ * the files read; it then shows in the client's profile. Pillar Two (DMTT) is not built while
+ * it is under review.
  */
 export default async function QuickCalculatorPage() {
   const user = await getCurrentUser();
@@ -26,7 +27,7 @@ export default async function QuickCalculatorPage() {
             <span aria-hidden className="size-2.5 rounded-full bg-tax-ct" />
             CT &amp; VAT calculator
           </p>
-          <p className="mt-1 text-[13px] text-muted">A quick check, not saved to a client. To save a calculation and send it for review, open it from a CT or VAT return task.</p>
+          <p className="mt-1 text-[13px] text-muted">A quick check. To keep it, use <span className="font-medium text-ink-2">Save to a client</span>: it goes on the client&apos;s CT or VAT return, with the files, and shows in their profile under Calculations.</p>
         </div>
         <div className="rounded-card border border-line bg-soft p-4 opacity-70" aria-disabled="true" data-testid="pillar-two-card">
           <p className="flex items-center gap-2 text-[14px] font-semibold text-ink-2">

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { ClientCrumbs, ClientIdentity, ClientTabs } from "@/components/clients/ClientProfileHeader";
 import { CommunicationForm, DocumentUploadForm } from "@/components/clients/ClientSubForms";
 import { HistoryList } from "@/components/history/HistoryList";
 import { AddChecklistItem, ChecklistItem, CommentForm, SkipOrStop, StageBar, TaskButtons, TaskDetailsForm } from "@/components/tasks/TaskControls";
@@ -46,7 +46,14 @@ const taskSchema = z.object({
   hold_until_paid: z.boolean(),
   skip_reason: z.string().nullable(),
   draft_sent_at: z.string().nullable(),
-  client: z.object({ legal_name: z.string(), status: z.string() }),
+  client: z.object({
+    legal_name: z.string(),
+    trade_name: z.string().nullable(),
+    status: z.string(),
+    ct_trn: z.string().nullable(),
+    vat_trn: z.string().nullable(),
+    owner: z.object({ full_name: z.string() }).nullable(),
+  }),
   service: z.object({
     code: z.string(),
     short_name: z.string(),
@@ -68,7 +75,7 @@ export default async function TaskPage({ params, searchParams }: PageProps<"/tas
   const { data: raw, error: taskError } = await supabase
     .from("tasks")
     .select(
-      "*, client:clients!tasks_client_id_fkey(legal_name, status), " +
+      "*, client:clients!tasks_client_id_fkey(legal_name, trade_name, status, ct_trn, vat_trn, owner:profiles!clients_owner_id_fkey(full_name)), " +
         "service:services!tasks_service_id_fkey(code, short_name, tax, tracker:tracker_types(code, stages, expected_days, warn_day, escalate_day)), " +
         "assignee:profiles!tasks_assignee_id_fkey(full_name), reviewer:profiles!tasks_reviewer_id_fkey(full_name), signer:profiles!tasks_reviewer_signed_off_by_fkey(full_name)",
     )
@@ -127,12 +134,17 @@ export default async function TaskPage({ params, searchParams }: PageProps<"/tas
     <>
       {sp.created === "1" ? <div className="mb-4"><FormMessage tone="success">Task created. The checklist was copied from the service.</FormMessage></div> : null}
 
+      {/* one client profile: this piece of work sits under the client's Services tab */}
+      <ClientCrumbs
+        client={{ id: t.client_id, ...t.client }}
+        trail={[{ label: "Services", href: `/clients/${t.client_id}?tab=services` }, { label: t.period_label ? `${t.service.short_name} · ${t.period_label}` : t.service.short_name }]}
+      />
+      <ClientIdentity client={{ id: t.client_id, ...t.client }} compact />
+      <ClientTabs clientId={t.client_id} current="services" />
+
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-[13px] text-muted">
-            <Link href={`/clients/${t.client_id}`} className="hover:underline">{t.client.legal_name}</Link>
-          </p>
-          <h1 className="mt-0.5 flex items-center gap-2.5 text-[22px] font-semibold tracking-tight">
+          <h1 className="flex items-center gap-2.5 text-[21px] font-semibold tracking-tight">
             <TaxDot tax={t.service.tax} className="size-2.5" />
             {t.service.short_name}
             {t.period_label ? <span className="font-normal text-muted">· {t.period_label}</span> : null}
@@ -303,8 +315,8 @@ export default async function TaskPage({ params, searchParams }: PageProps<"/tas
                       {approvedCalc?.reviewed_at ? `, ${fmtDateTime(approvedCalc.reviewed_at)}` : ""}.
                     </p>
                     <p className="flex flex-wrap gap-x-3 gap-y-1">
-                      <a className="font-medium text-teal-strong underline" href={`/api/calculations/${approvedCalc?.id}/xlsx`}>Working papers (Excel)</a>
-                      <a className="font-medium text-teal-strong underline" href={`/api/calculations/${approvedCalc?.id}/pdf`} target="_blank" rel="noreferrer">Report (PDF)</a>
+                      <a className="font-medium text-azure-strong underline" href={`/api/calculations/${approvedCalc?.id}/xlsx`}>Working papers (Excel)</a>
+                      <a className="font-medium text-azure-strong underline" href={`/api/calculations/${approvedCalc?.id}/pdf`} target="_blank" rel="noreferrer">Report (PDF)</a>
                     </p>
                   </>
                 ) : (

@@ -112,7 +112,7 @@ export default async function RulesPage() {
               {list.map((r) => {
                 const inForce = r.effective_from <= today && (r.effective_to === null || today <= r.effective_to);
                 return (
-                  <li key={r.id} className="px-5 py-4" data-rule-key={r.key}>
+                  <li key={r.id} id={`rule-${r.id}`} className="scroll-mt-4 px-5 py-4 target:bg-azure-soft" data-rule-key={r.key}>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <p className="font-medium">{r.name}</p>

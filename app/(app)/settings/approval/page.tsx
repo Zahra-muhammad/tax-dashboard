@@ -38,7 +38,7 @@ export default async function ApprovalSettingsPage() {
           {user.role === "admin" ? (
             <>
               {" "}
-              in <Link href="/settings/general" className="text-teal-strong underline">Settings → General</Link>
+              in <Link href="/settings/general" className="text-azure-strong underline">Settings → General</Link>
             </>
           ) : null}
           .

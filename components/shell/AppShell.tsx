@@ -2,14 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { signOut } from "@/app/login/actions";
 import { cx } from "@/components/ui/basics";
 import { Icon, type IconName } from "@/components/ui/icons";
-import type { NavGroup, NavItem, NavLink, TaxCode } from "@/lib/auth/permissions";
+import type { NavGroup, NavItem, NavLink, Role, TaxCode } from "@/lib/auth/permissions";
+import { searchPages } from "@/lib/search/pages";
+import { SearchPalette } from "./SearchPalette";
 
 interface Props {
   nav: NavItem[];
+  /** decides which pages the search lists (the search API checks the role itself) */
+  role: Role;
   userName: string;
   roleLabel: string;
   demo: boolean;
@@ -46,14 +50,14 @@ function initials(name: string): string {
 }
 
 const ITEM = "flex h-8 items-center gap-2.5 rounded-[9px] px-2.5 text-[13px] transition-colors";
-/** the page you're on: a filled teal pill */
-const ACTIVE = "bg-teal font-semibold text-white";
+/** the page you're on: a filled Dark Azure pill */
+const ACTIVE = "bg-azure font-semibold text-white";
 const IDLE = "text-frame-text hover:bg-frame-2 hover:text-frame-ink";
 
 /**
  * The app shell (user's reference picture, 9 Dec 2026): the app sits in a dark frame.
- * The menu is on the dark frame at the left: the FinApt logo, a client search ("/"
- * jumps to it), the menu items (the page you're on is a filled teal pill; Services
+ * The menu is on the dark frame at the left: the FinApt logo, "Search anything" ("/"
+ * or Ctrl+K opens it), the menu items (the page you're on is a filled azure pill; Services
  * folds open with its five taxes) and the person in a small card at the bottom.
  * The pages sit in one light rounded panel to the right. On phones the menu is a
  * button at the top that opens the same menu.
@@ -61,14 +65,16 @@ const IDLE = "text-frame-text hover:bg-frame-2 hover:text-frame-ink";
  * Services (Corporate Tax, VAT, Transfer Pricing, E-invoicing, Pillar Two "On hold"),
  * then Proposals, Payments, Team, Settings, Outbox.
  */
-export function AppShell({ nav, userName, roleLabel, demo, preview, children }: Props) {
+export function AppShell({ nav, role, userName, roleLabel, demo, preview, children }: Props) {
   // the demo or preview strip is 30px tall; the menu and the panel sit below it
   const banner = demo || Boolean(preview);
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   // Services is open on a service page, folded elsewhere, until someone clicks it
   const [servicesChoice, setServicesChoice] = useState<boolean | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const close = () => setMenuOpen(false);
+  const pages = useMemo(() => searchPages(nav, role), [nav, role]);
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   const groupIndex = nav.findIndex((i) => i.kind === "group");
@@ -76,16 +82,19 @@ export function AppShell({ nav, userName, roleLabel, demo, preview, children }: 
   const onService = group?.items.some((s) => isActive(s.href)) ?? false;
   const servicesOpen = servicesChoice ?? onService;
 
-  // "/" jumps to the client search (laptop), unless you're already typing somewhere
+  // Ctrl+K (⌘K on a Mac) opens the search anywhere; "/" too, unless you're typing somewhere
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen(true);
+        return;
+      }
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
-      const box = document.getElementById("desk-search");
-      if (!box || box.offsetParent === null) return;
       e.preventDefault();
-      box.focus();
+      setSearchOpen(true);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -158,35 +167,34 @@ export function AppShell({ nav, userName, roleLabel, demo, preview, children }: 
     </li>
   );
 
-  // rendered twice (laptop menu, phone menu), so ids carry where they are
+  // rendered twice: the laptop menu and the phone menu
   const sidebar = (where: "desk" | "phone") => (
     <nav aria-label="Main" className="flex h-full flex-col">
       <Link href="/dashboard" onClick={close} className="flex items-center gap-2.5 px-5 pt-5 pb-1">
-        <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-[8px] bg-teal text-[13px] font-bold text-white">
+        <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-[8px] bg-azure text-[13px] font-bold text-white">
           F
         </span>
         <span className="text-[15px] font-semibold tracking-tight text-frame-ink">FinApt Tax</span>
       </Link>
 
-      {/* client search (name, TRN or licence number), same as the dashboard's */}
-      <form action="/clients" method="get" role="search" className="relative mx-3 mt-4">
-        <label htmlFor={`${where}-search`} className="sr-only">
-          Search clients
-        </label>
-        <Icon name="search" size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-frame-text" />
-        <input
-          id={`${where}-search`}
-          name="q"
-          type="search"
-          placeholder="Search clients"
-          className="h-8 w-full rounded-[9px] border border-frame-line bg-frame-2 pr-8 pl-8 text-[12.5px] text-frame-ink placeholder:text-frame-text focus:border-teal focus:outline-none focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
-        />
+      {/* search anything: clients, TRNs, tasks, invoices, dates, pages… */}
+      <button
+        type="button"
+        onClick={() => {
+          close();
+          setSearchOpen(true);
+        }}
+        aria-haspopup="dialog"
+        className="mx-3 mt-4 flex h-8 items-center gap-2 rounded-[9px] border border-frame-line bg-frame-2 px-2.5 text-left text-[12.5px] text-frame-text transition-colors hover:border-azure-light/40 hover:text-frame-ink"
+      >
+        <Icon name="search" size={14} />
+        <span className="flex-1">Search anything</span>
         {where === "desk" ? (
-          <kbd aria-hidden className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-[5px] border border-frame-line px-1.5 font-sans text-[10.5px] leading-[16px] text-frame-text">
+          <kbd aria-hidden className="rounded-[5px] border border-frame-line px-1.5 font-sans text-[10.5px] leading-[16px]">
             /
           </kbd>
         ) : null}
-      </form>
+      </button>
 
       <div aria-hidden className="mx-4 mt-4 border-t border-frame-line" />
 
@@ -206,7 +214,7 @@ export function AppShell({ nav, userName, roleLabel, demo, preview, children }: 
       {/* the person */}
       <div className="m-3 mt-0 flex items-center gap-1.5 rounded-[12px] bg-frame-2 p-1.5 ring-1 ring-frame-line">
         <Link href="/account" onClick={close} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[8px] p-0.5">
-          <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-teal/20 text-[11.5px] font-semibold text-teal">
+          <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-azure-light text-[11.5px] font-semibold text-ink">
             {initials(userName)}
           </span>
           <span className="min-w-0">
@@ -249,7 +257,7 @@ export function AppShell({ nav, userName, roleLabel, demo, preview, children }: 
           {/* phone: top bar + menu button, on the dark frame */}
           <header className={cx("sticky z-20 flex h-14 items-center justify-between bg-frame px-4 lg:hidden", banner ? "top-[30px]" : "top-0")}>
             <Link href="/dashboard" className="flex items-center gap-2.5">
-              <span aria-hidden className="flex size-7 items-center justify-center rounded-[8px] bg-teal text-[13px] font-bold text-white">
+              <span aria-hidden className="flex size-7 items-center justify-center rounded-[8px] bg-azure text-[13px] font-bold text-white">
                 F
               </span>
               <span className="text-[15px] font-semibold text-frame-ink">FinApt Tax</span>
@@ -282,6 +290,8 @@ export function AppShell({ nav, userName, roleLabel, demo, preview, children }: 
           </main>
         </div>
       </div>
+
+      {searchOpen ? <SearchPalette onClose={() => setSearchOpen(false)} pages={pages} pagesOnly={Boolean(preview)} /> : null}
 
       {menuOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">

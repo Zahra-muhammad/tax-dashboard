@@ -121,7 +121,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
       </div>
       {mine ? (
         <p className="mb-3 text-[13px] text-muted" data-testid="payments-mine">
-          Showing the invoices of your clients only. <Link href={`/payments?filter=${filter}`} className="text-teal-strong underline">Show everyone&apos;s</Link>
+          Showing the invoices of your clients only. <Link href={`/payments?filter=${filter}`} className="text-azure-strong underline">Show everyone&apos;s</Link>
         </p>
       ) : null}
       <Card>

@@ -53,7 +53,7 @@ function feedIcon(kind: string): { glyph: string; className: string } {
   if (/document/.test(kind)) return { glyph: "↓", className: "bg-amber-bg text-amber-fg" };
   if (/overdue|not_responding|expired|deadline/.test(kind)) return { glyph: "!", className: "bg-red-bg text-red-fg" };
   if (/^rule_/.test(kind)) return { glyph: "§", className: "bg-yellow-bg text-yellow-fg" };
-  if (/assigned/.test(kind)) return { glyph: "@", className: "bg-teal-soft text-teal-strong" };
+  if (/assigned/.test(kind)) return { glyph: "@", className: "bg-azure-soft text-azure-strong" };
   return { glyph: "→", className: "bg-soft text-ink-2" };
 }
 
@@ -170,7 +170,7 @@ export function DashboardView({
               name="q"
               type="search"
               placeholder="Search clients, TRNs, licence no."
-              className="h-9 w-full rounded-full border border-line bg-card pr-3.5 pl-9 text-[13px] placeholder:text-muted focus:border-teal focus:outline-none"
+              className="h-9 w-full rounded-full border border-line bg-card pr-3.5 pl-9 text-[13px] placeholder:text-muted focus:border-azure focus:outline-none"
             />
           </form>
           <Link href="/calendar" className="flex h-9 items-center gap-2 rounded-full border border-line bg-card px-3.5 text-[12.5px] font-medium text-ink-2 hover:text-ink" title={longDate(today)}>
@@ -213,7 +213,7 @@ export function DashboardView({
               dashboard.slip.length > 10 ? (
                 <span>
                   Sorted by urgency ·{" "}
-                  <Link href={`/dashboard/slip${mine ? "?scope=mine" : ""}`} className="font-medium text-teal-strong hover:underline">
+                  <Link href={`/dashboard/slip${mine ? "?scope=mine" : ""}`} className="font-medium text-azure-strong hover:underline">
                     See all {dashboard.slip.length}
                   </Link>
                 </span>
@@ -331,7 +331,7 @@ export function DashboardView({
                         </span>
                       </span>
                       {n.unread ? (
-                        <span className="mt-2 size-1.5 shrink-0 rounded-full bg-teal">
+                        <span className="mt-2 size-1.5 shrink-0 rounded-full bg-azure">
                           <span className="sr-only">Unread</span>
                         </span>
                       ) : null}

@@ -7,38 +7,28 @@ import { CommunicationForm, ContactForm, DocumentUploadForm } from "@/components
 import { RevealIdentity } from "@/components/clients/RevealIdentity";
 import { HistoryList } from "@/components/history/HistoryList";
 import { EinvoicingCard } from "@/components/clients/EinvoicingCard";
-import { ActivityList, BigNumbers, OnboardingTimeline, StageBars, StatusBox, WhatChanged } from "@/components/clients/ClientOverviewParts";
-import { Icon, type IconName } from "@/components/ui/icons";
-import { Button, ButtonLink, Card, CardHeader, cx, EmptyState, Pill, TaxDot, type TaxKey } from "@/components/ui/basics";
+import { ActivityList, BigNumbers, OnboardingTimeline, StatusBox, WhatChanged } from "@/components/clients/ClientOverviewParts";
+import { ClientCalculations, type ReturnWithoutCalc } from "@/components/clients/ClientCalculations";
+import { ClientCrumbs, ClientIdentity, ClientTabs, isClientTab } from "@/components/clients/ClientProfileHeader";
+import { ServiceStatusList } from "@/components/clients/ClientServices";
+import { Icon } from "@/components/ui/icons";
+import { Button, ButtonLink, Card, CardHeader, EmptyState, Pill, TaxDot } from "@/components/ui/basics";
 import { FormMessage } from "@/components/ui/form";
 import { getCurrentUser } from "@/lib/auth/session";
+import { calcFigures, groupCalculations, type CalcRow, type CalcStatus } from "@/lib/clients/calculations";
 import { planSummary } from "@/lib/clients/plan";
-import { CLIENT_TYPE_LABELS, LEGAL_FORM_LABELS, MONTHS, STATUS_LABELS, STATUS_TONE, TAX_TREATMENT_LABELS, type ClientStatus } from "@/lib/clients/schema";
+import { CLIENT_TYPE_LABELS, LEGAL_FORM_LABELS, MONTHS, TAX_TREATMENT_LABELS } from "@/lib/clients/schema";
+import { clientServices, STATE_LABEL, type ServiceStatus } from "@/lib/clients/services";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { formatAed } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
-import { daysBetween, dubaiToday, isIsoDate } from "@/lib/tax-rules/dates";
+import { daysBetween, dubaiToday, isIsoDate, type IsoDate } from "@/lib/tax-rules/dates";
 import { lastReminderDay } from "@/lib/dashboard/model";
 import { loadClientOverview, type ClientOverview } from "@/lib/data/client-overview";
 import { OPEN_TASK_STATUSES } from "@/lib/tasks";
 import { rowsOf } from "@/lib/data/must";
 
 export const metadata: Metadata = { title: "Client" };
-
-const TABS = [
-  ["overview", "Overview", "dashboard"],
-  ["services", "Services", "layers"],
-  ["documents", "Documents", "file"],
-  ["communication", "Communication", "chat"],
-  ["fees", "Fees & payments", "coins"],
-  ["history", "History", "history"],
-] as const satisfies readonly (readonly [string, string, IconName])[];
-
-/** "Al Noor Trading LLC" → "AN" */
-function initials(name: string): string {
-  const parts = name.replace(/[^A-Za-z0-9 ]/g, " ").trim().split(/\s+/).filter((w) => !/^(LLC|FZE|FZCO|FZ|L\.?L\.?C)$/i.test(w));
-  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
-}
 
 const clientSchema = z.object({
   id: z.uuid(),
@@ -76,9 +66,39 @@ const taskSchema = z.object({
   period_label: z.string().nullable(),
   legal_deadline: z.string().nullable(),
   created_at: z.string(),
-  service: z.object({ short_name: z.string(), tax: z.enum(["CT", "VAT", "TP", "EINV", "P2"]) }),
+  filed_at: z.string().nullable(),
+  closed_at: z.string().nullable(),
+  last_update_at: z.string(),
+  service: z.object({
+    id: z.string(),
+    code: z.string(),
+    short_name: z.string(),
+    tax: z.enum(["CT", "VAT", "TP", "EINV", "P2"]),
+    tracker: z.object({ stages: z.array(z.string()) }).nullable(),
+  }),
   assignee: z.object({ full_name: z.string() }).nullable(),
 });
+
+const repeatSchema = z.object({ service_id: z.string(), frequency: z.string(), next_run: z.string() });
+
+const calcSchema = z.object({
+  id: z.string(),
+  task_id: z.string().nullable(),
+  type: z.enum(["ct", "vat"]),
+  version: z.number(),
+  status: z.enum(["draft", "in_review", "approved", "superseded"]),
+  result_json: z.unknown(),
+  created_at: z.string(),
+  prepared_by: z.string().nullable(),
+  reviewed_by: z.string().nullable(),
+  reviewed_at: z.string().nullable(),
+  review_comment: z.string().nullable(),
+  input_document_ids: z.array(z.string()).nullable(),
+  task: z.object({ period_label: z.string().nullable(), filed_at: z.string().nullable(), service: z.object({ short_name: z.string(), tax: z.string() }).nullable() }).nullable(),
+});
+
+/** CT and VAT return tasks: the ones the calculator is opened from */
+const CALC_SERVICES = new Set(["CT-1.4", "VAT-2.4"]);
 
 function expiryPill(date: string | null, today: string) {
   if (!date || !isIsoDate(date) || !isIsoDate(today)) return null;
@@ -101,7 +121,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
   const { id } = await params;
   const sp = await searchParams;
   if (!z.uuid().safeParse(id).success) notFound();
-  const tab = TABS.some(([k]) => k === sp.tab) ? String(sp.tab) : "overview";
+  const tab = isClientTab(sp.tab) ? sp.tab : "overview";
   const user = await getCurrentUser();
   const supabase = await createClient();
   const today = dubaiToday();
@@ -119,24 +139,57 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
   if (!raw) notFound();
   const client = clientSchema.parse(raw);
 
-  const [members, contacts, tasks] = await Promise.all([
+  const [members, contacts, tasks, repeats, calcs] = await Promise.all([
     supabase.from("clients").select("id, legal_name").eq("parent_client_id", id).is("archived_at", null),
     supabase.from("client_contacts").select("id, name, role, email, phone, is_primary").eq("client_id", id).is("archived_at", null).order("is_primary", { ascending: false }),
     supabase
       .from("tasks")
-      .select("id, stage, status, period_label, legal_deadline, created_at, service:services!tasks_service_id_fkey(short_name, tax), assignee:profiles!tasks_assignee_id_fkey(full_name)")
+      .select(
+        "id, stage, status, period_label, legal_deadline, created_at, filed_at, closed_at, last_update_at, service:services!tasks_service_id_fkey(id, code, short_name, tax, tracker:tracker_types(stages)), assignee:profiles!tasks_assignee_id_fkey(full_name)",
+      )
       .eq("client_id", id)
       .is("archived_at", null)
       .order("created_at", { ascending: false }),
+    supabase.from("recurrences").select("service_id, frequency, next_run").eq("client_id", id).eq("active", true).is("archived_at", null),
+    supabase
+      .from("calculations")
+      .select(
+        "id, task_id, type, version, status, result_json, created_at, prepared_by, reviewed_by, reviewed_at, review_comment, input_document_ids, task:tasks(period_label, filed_at, service:services!tasks_service_id_fkey(short_name, tax))",
+      )
+      .eq("client_id", id)
+      .is("archived_at", null)
+      .order("version", { ascending: false }),
   ]);
   const taskRows = z.array(taskSchema).parse(rowsOf(tasks));
+  const services = clientServices(
+    taskRows.map((t) => ({
+      id: t.id,
+      serviceId: t.service.id,
+      code: t.service.code,
+      name: t.service.short_name,
+      tax: t.service.tax,
+      stages: t.service.tracker?.stages ?? [t.stage],
+      stage: t.stage,
+      status: t.status,
+      periodLabel: t.period_label,
+      legalDeadline: t.legal_deadline,
+      finishedAt: t.filed_at ?? t.closed_at ?? t.last_update_at,
+      createdAt: t.created_at,
+      assignee: t.assignee?.full_name ?? null,
+    })),
+    z.array(repeatSchema).parse(rowsOf(repeats)).map((r) => ({ serviceId: r.service_id, frequency: r.frequency, nextRun: r.next_run })),
+    today,
+  );
+  const calcRows = z.array(calcSchema).parse(rowsOf(calcs));
   const { data: reminderDays } = await supabase.from("settings").select("value").eq("key", "client_missing_docs_reminder_days").maybeSingle();
   const overview = await loadClientOverview(supabase, client, today, lastReminderDay(reminderDays?.value) ?? 14);
-  const openTasks = taskRows.filter((t) => (OPEN_TASK_STATUSES as readonly string[]).includes(t.status));
 
   const fye =
     client.financial_year_end_month && client.financial_year_end_day ? `${client.financial_year_end_day} ${MONTHS[client.financial_year_end_month - 1]}` : "—";
-  const status = client.status as ClientStatus;
+  const calcReturns = calcRows.map((c) => `${c.task_id}:${c.type}`);
+  const returnsWithoutCalc = taskRows.filter(
+    (t) => CALC_SERVICES.has(t.service.code) && (OPEN_TASK_STATUSES as readonly string[]).includes(t.status) && !calcReturns.includes(`${t.id}:${t.service.tax === "VAT" ? "vat" : "ct"}`),
+  ).length;
 
   return (
     <>
@@ -154,69 +207,44 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
         </div>
       ) : null}
       {sp.saved === "1" ? <div className="mb-4"><FormMessage tone="success">Changes saved.</FormMessage></div> : null}
+      {typeof sp.calc_saved === "string" ? (
+        <div className="mb-4">
+          <FormMessage tone="success">Calculation saved to this client{/^\d+$/.test(sp.calc_saved) ? ` as version ${sp.calc_saved}` : ""}. It needs the reviewer&apos;s approval before the return can be filed.</FormMessage>
+        </div>
+      ) : null}
       {typeof sp.upload_failed === "string" ? <div className="mb-4"><FormMessage tone="error">Some files didn&apos;t upload: {sp.upload_failed}. Add them on the Documents tab.</FormMessage></div> : null}
 
-      <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-1.5 text-[13px] text-muted">
-        <Icon name="clients" size={15} />
-        <Link href="/clients" className="hover:text-ink hover:underline">Clients</Link>
-        <span aria-hidden>/</span>
-        <span className="truncate text-ink-2">{client.legal_name}</span>
-      </nav>
-
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3.5">
-          <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-full bg-teal-soft text-[15px] font-semibold text-teal-strong ring-4 ring-soft">
-            {initials(client.legal_name)}
-          </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-[24px] leading-tight font-semibold tracking-tight">{client.legal_name}</h1>
-              <Pill tone={STATUS_TONE[status]}>{STATUS_LABELS[status]}</Pill>
-            </div>
-            <p className="mt-1 text-[13.5px] text-muted" data-testid="client-summary">
-              Owner {client.owner?.full_name ?? "not set"} · CT TRN <span className="text-ink-2 tabular-nums">{client.ct_trn ?? "none"}</span> · VAT TRN{" "}
-              <span className="text-ink-2 tabular-nums">{client.vat_trn ?? "none"}</span>
-              {client.trade_name ? <> · trading as {client.trade_name}</> : null}
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <ButtonLink href={`/clients/${id}/edit`} variant="ghost" className="text-muted">
-            <Icon name="edit" size={15} />
-            Edit
-          </ButtonLink>
-          <ButtonLink href={`/tasks/new?client=${id}`}>New task</ButtonLink>
-          <ButtonLink href={`/proposals/new?client=${id}`}>New proposal</ButtonLink>
-          <ButtonLink href={`/clients/${id}?tab=communication#log-contact`} variant="primary">
-            <Icon name="phone" size={15} />
-            Log contact
-          </ButtonLink>
-        </div>
-      </div>
+      <ClientCrumbs client={client} />
+      <ClientIdentity
+        client={client}
+        actions={
+          <>
+            <ButtonLink href={`/clients/${id}/edit`} variant="ghost" className="text-muted">
+              <Icon name="edit" size={15} />
+              Edit
+            </ButtonLink>
+            <ButtonLink href={`/tasks/new?client=${id}`}>New task</ButtonLink>
+            <ButtonLink href={`/proposals/new?client=${id}`}>New proposal</ButtonLink>
+            <ButtonLink href={`/clients/${id}?tab=communication#log-contact`} variant="primary">
+              <Icon name="phone" size={15} />
+              Log contact
+            </ButtonLink>
+          </>
+        }
+      />
 
       <OnboardingTimeline steps={overview.steps} />
 
-      <nav aria-label="Client sections" className="mt-5 mb-5 flex gap-1 overflow-x-auto border-b border-line">
-        {TABS.map(([key, label, icon]) => (
-          <Link
-            key={key}
-            href={`/clients/${id}?tab=${key}`}
-            aria-current={tab === key ? "page" : undefined}
-            className={cx("-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13.5px] whitespace-nowrap", tab === key ? "border-ink font-medium text-ink" : "border-transparent text-muted hover:text-ink")}
-          >
-            <Icon name={icon} size={15} />
-            {label}
-          </Link>
-        ))}
-      </nav>
+      <ClientTabs clientId={id} current={tab} counts={{ services: services.length, calculations: new Set(calcReturns).size + returnsWithoutCalc }} />
 
       {/* the activity column sits on the right on a laptop, and below the content on a phone */}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
       {tab === "overview" ? (
-        <OverviewTab overview={overview} client={client} fye={fye} today={today} members={rowsOf(members).map((m) => ({ id: String(m.id), name: String(m.legal_name) }))} contacts={rowsOf(contacts)} openTasks={openTasks} canArchive={user.role !== "staff"} />
+        <OverviewTab overview={overview} client={client} fye={fye} today={today} members={rowsOf(members).map((m) => ({ id: String(m.id), name: String(m.legal_name) }))} contacts={rowsOf(contacts)} services={services} canArchive={user.role !== "staff"} />
       ) : null}
-      {tab === "services" ? <ServicesTab tasks={taskRows} clientId={id} today={today} /> : null}
+      {tab === "services" ? <ServicesTab tasks={taskRows} services={services} clientId={id} today={today} /> : null}
+      {tab === "calculations" ? <CalculationsTab rows={calcRows} tasks={taskRows} clientId={id} /> : null}
       {tab === "documents" ? <DocumentsTab clientId={id} today={today} canArchive={user.role !== "staff"} /> : null}
       {tab === "communication" ? <CommunicationTab clientId={id} /> : null}
       {tab === "fees" ? <FeesTab clientId={id} /> : null}
@@ -237,6 +265,7 @@ async function OverviewTab({
   today,
   members,
   contacts,
+  services,
   canArchive,
 }: {
   overview: ClientOverview;
@@ -245,15 +274,15 @@ async function OverviewTab({
   today: string;
   members: { id: string; name: string }[];
   contacts: Record<string, unknown>[];
-  openTasks: z.infer<typeof taskSchema>[];
+  services: ServiceStatus[];
   canArchive: boolean;
 }) {
   return (
     <div className="space-y-4">
       <StatusBox waiting={overview.waiting} />
       <BigNumbers clientId={client.id} next={overview.next} openServices={overview.openServices} outstandingFils={overview.outstandingFils} openInvoices={overview.openInvoices} />
+      <ServiceStatusList services={services} clientId={client.id} />
       <WhatChanged changes={overview.changes} historyHref={`/clients/${client.id}?tab=history`} />
-      <StageBars bars={overview.stageBars} />
       <EinvoicingCard clientId={client.id} />
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>
@@ -335,33 +364,84 @@ async function OverviewTab({
   );
 }
 
-function ServicesTab({ tasks, clientId, today }: { tasks: z.infer<typeof taskSchema>[]; clientId: string; today: string }) {
+/** All the client's work, one card per service (its status on top), newest first inside. */
+function ServicesTab({ tasks, services, clientId, today }: { tasks: z.infer<typeof taskSchema>[]; services: ServiceStatus[]; clientId: string; today: IsoDate }) {
   if (tasks.length === 0) {
     return <Card><EmptyState title="No work for this client yet"><Link className="underline" href={`/tasks/new?client=${clientId}`}>Create a task</Link> or build a proposal.</EmptyState></Card>;
   }
   return (
-    <Card>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left">
-          <thead className="border-b border-line text-[12px] text-muted"><tr><th className="px-5 py-2.5 font-medium">Service</th><th className="px-3 py-2.5 font-medium">Stage</th><th className="px-3 py-2.5 font-medium">Assignee</th><th className="px-5 py-2.5 font-medium">Legal deadline</th></tr></thead>
-          <tbody>
-            {tasks.map((t) => {
-              const open = (OPEN_TASK_STATUSES as readonly string[]).includes(t.status);
-              const days = open && t.legal_deadline && isIsoDate(t.legal_deadline) && isIsoDate(today) ? daysBetween(today, t.legal_deadline) : null;
-              return (
-                <tr key={t.id} className="border-b border-line last:border-0">
-                  <td className="px-5 py-3"><Link href={`/tasks/${t.id}`} className="flex items-center gap-2 font-medium hover:underline"><TaxDot tax={t.service.tax as TaxKey} />{t.service.short_name}{t.period_label ? <span className="font-normal text-muted">· {t.period_label}</span> : null}</Link></td>
-                  <td className="px-3 py-3"><Pill tone={open ? "grey" : "green"}>{t.stage}</Pill></td>
-                  <td className="px-3 py-3 text-[13px]">{t.assignee?.full_name ?? "—"}</td>
-                  <td className="px-5 py-3 text-[13px]"><span className="flex items-center gap-2">{fmtDate(t.legal_deadline)}{days !== null && days < 0 ? <Pill tone="red">Overdue</Pill> : null}</span></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+    <div className="space-y-4">
+      {services.map((s) => {
+        const list = tasks.filter((t) => t.service.id === s.serviceId);
+        return (
+          <Card key={s.serviceId}>
+            <CardHeader
+              title={
+                <span className="flex items-center gap-2">
+                  <TaxDot tax={s.tax} />
+                  {s.code} {s.name}
+                </span>
+              }
+              subtitle={[s.repeats, `${list.length} ${list.length === 1 ? "piece" : "pieces"} of work`].filter(Boolean).join(" · ")}
+              action={<Pill tone={s.state === "overdue" ? "red" : s.state === "done" ? "green" : s.state === "due_soon" || s.state === "waiting_on_client" ? "amber" : s.state === "with_fta" ? "blue" : "grey"}>{STATE_LABEL[s.state]}</Pill>}
+            />
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[600px] text-left">
+                <thead className="border-b border-line text-[12px] text-muted"><tr><th className="px-5 py-2 font-medium">Period</th><th className="px-3 py-2 font-medium">Stage</th><th className="px-3 py-2 font-medium">Assignee</th><th className="px-5 py-2 font-medium">Legal deadline</th></tr></thead>
+                <tbody>
+                  {list.map((t) => {
+                    const open = (OPEN_TASK_STATUSES as readonly string[]).includes(t.status);
+                    const days = open && t.legal_deadline && isIsoDate(t.legal_deadline) ? daysBetween(today, t.legal_deadline) : null;
+                    return (
+                      <tr key={t.id} className="border-b border-line last:border-0 hover:bg-hover/50">
+                        <td className="px-5 py-2.5"><Link href={`/tasks/${t.id}`} className="font-medium hover:underline">{t.period_label ? <><span className="sr-only">{s.name} · </span>{t.period_label}</> : s.name}</Link></td>
+                        <td className="px-3 py-2.5"><Pill tone={open ? "grey" : "green"}>{t.stage}</Pill></td>
+                        <td className="px-3 py-2.5 text-[13px]">{t.assignee?.full_name ?? "—"}</td>
+                        <td className="px-5 py-2.5 text-[13px]"><span className="flex items-center gap-2">{fmtDate(t.legal_deadline)}{days !== null && days < 0 ? <Pill tone="red">Overdue</Pill> : null}</span></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        );
+      })}
+    </div>
   );
+}
+
+/** Every CT and VAT calculation made for this client, by return. */
+async function CalculationsTab({ rows, tasks, clientId }: { rows: z.infer<typeof calcSchema>[]; tasks: z.infer<typeof taskSchema>[]; clientId: string }) {
+  const supabase = await createClient();
+  const people = new Set(rows.flatMap((r) => [r.prepared_by, r.reviewed_by]).filter((x): x is string => Boolean(x)));
+  const docIds = [...new Set(rows.flatMap((r) => r.input_document_ids ?? []))];
+  const [names, docs] = await Promise.all([
+    people.size ? supabase.from("profiles").select("id, full_name").in("id", [...people]) : Promise.resolve({ data: [], error: null }),
+    docIds.length ? supabase.from("client_documents").select("id, doc_type, file_name").eq("client_id", clientId).in("id", docIds).is("archived_at", null) : Promise.resolve({ data: [], error: null }),
+  ]);
+  const nameOf = new Map(rowsOf(names).map((p) => [String(p.id), String(p.full_name)]));
+  const documents = new Map(rowsOf(docs).map((d) => [String(d.id), { name: String(d.file_name ?? d.doc_type) }]));
+  const calcRows: CalcRow[] = rows.map((r) => ({
+    id: r.id,
+    taskId: r.task_id,
+    type: r.type,
+    version: r.version,
+    status: r.status as CalcStatus,
+    savedAt: r.created_at,
+    preparedBy: r.prepared_by ? (nameOf.get(r.prepared_by) ?? null) : null,
+    reviewedBy: r.reviewed_by ? (nameOf.get(r.reviewed_by) ?? null) : null,
+    reviewedAt: r.reviewed_at,
+    reviewComment: r.review_comment,
+    figures: calcFigures(r.result_json),
+    documentIds: r.input_document_ids ?? [],
+    task: r.task ? { period: r.task.period_label, filed: r.task.filed_at !== null, service: r.task.service?.short_name ?? (r.type === "vat" ? "VAT return" : "Corporate Tax return"), tax: r.type === "vat" ? "VAT" : "CT" } : null,
+  }));
+  const withCalc = new Set(rows.map((r) => r.task_id));
+  const waiting: ReturnWithoutCalc[] = tasks
+    .filter((t) => CALC_SERVICES.has(t.service.code) && (OPEN_TASK_STATUSES as readonly string[]).includes(t.status) && !withCalc.has(t.id))
+    .map((t) => ({ taskId: t.id, title: t.period_label ? `${t.service.short_name} · ${t.period_label}` : t.service.short_name, tax: t.service.tax === "VAT" ? "VAT" : "CT" }));
+  return <ClientCalculations groups={groupCalculations(calcRows)} waiting={waiting} documents={documents} />;
 }
 
 async function DocumentsTab({ clientId, today, canArchive }: { clientId: string; today: string; canArchive: boolean }) {

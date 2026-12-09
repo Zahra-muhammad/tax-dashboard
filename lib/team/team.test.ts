@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isoDate } from "../tax-rules/dates";
-import type { FilterContext, TaskRow } from "../tasks/model";
+import { applyTaskQuery, type FilterContext, type TaskRow } from "../tasks/model";
+import { taskQueryFrom } from "../tasks/query-params";
 import { awaitingSignOff, buildWorkload, thisWeek } from "./model";
 import { buildMonthlyReport, isMonth, monthRange, reportSheets, shiftMonth } from "./report";
 
@@ -42,6 +43,15 @@ describe("workload per person", () => {
     const w = buildWorkload(rows, people, ctx);
     expect(w[0]?.dueThisWeek.href).toBe("/tasks?filter=open&assignee=p1&due_from=2026-11-18&due_to=2026-11-22");
     expect(w[0]?.overdue.href).toBe("/tasks?filter=overdue&assignee=p1");
+    // "Not assigned" opens the tasks nobody has, not everyone's
+    expect(w[2]?.open.href).toBe("/tasks?filter=open&assignee=none");
+    expect(w[2]?.dueThisWeek.href).toBe("/tasks?filter=open&assignee=none&due_from=2026-11-18&due_to=2026-11-22");
+    // read back from the address the way the task list does, it shows exactly that many
+    const none = w[2];
+    for (const cell of none ? [none.open, none.dueThisWeek, none.overdue, none.waitingOnClient, none.filedThisMonth] : []) {
+      const { query } = taskQueryFrom(Object.fromEntries(new URL(cell.href, "http://x").searchParams));
+      expect(applyTaskQuery(rows, query, ctx).length, cell.href).toBe(cell.count);
+    }
   });
 
   it("a week runs to Sunday", () => {

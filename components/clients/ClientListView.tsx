@@ -98,7 +98,7 @@ export function ClientListView({
           ))}
         </Select>
         <div className="flex gap-2">
-          <button type="submit" className="h-9 rounded-[9px] bg-teal px-4 text-[12.5px] font-medium text-white hover:bg-teal-hover">
+          <button type="submit" className="h-9 rounded-[9px] bg-azure px-4 text-[12.5px] font-medium text-white hover:bg-azure-hover">
             Filter
           </button>
           {filtered ? (
@@ -107,7 +107,7 @@ export function ClientListView({
             </Link>
           ) : null}
           {rows.length ? (
-            <label className="flex h-9 cursor-pointer items-center gap-1.5 rounded-[9px] border border-line-strong bg-card px-3 text-[12.5px] font-medium text-ink-2 select-none hover:bg-hover has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-teal">
+            <label className="flex h-9 cursor-pointer items-center gap-1.5 rounded-[9px] border border-line-strong bg-card px-3 text-[12.5px] font-medium text-ink-2 select-none hover:bg-hover has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-azure">
               {/* no name: it's never sent with the search */}
               <input id="select-clients" type="checkbox" className="sr-only" />
               <Icon name="check" size={14} />

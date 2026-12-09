@@ -194,7 +194,7 @@ export function CalendarBoard({
             {selected ? dayLabel(selected, today) : view === "list" ? rangeLabel : "Your events"}
           </h2>
           {selected ? (
-            <button type="button" onClick={() => setPicked(null)} className="mt-1 text-[12.5px] font-medium text-teal-strong hover:underline">
+            <button type="button" onClick={() => setPicked(null)} className="mt-1 text-[12.5px] font-medium text-azure-strong hover:underline">
               Show the whole {scope}
             </button>
           ) : (
@@ -424,7 +424,7 @@ function DayTile({
       className={cx(
         "@container flex min-w-0 flex-col overflow-hidden rounded-[12px] p-1 text-left tabular-nums transition-colors sm:p-1.5 xl:min-h-0",
         isToday ? "bg-ink text-white" : outside ? "bg-soft/50 text-ghost hover:bg-hover" : "bg-soft text-ink hover:bg-hover",
-        selected && (isToday ? "ring-2 ring-teal ring-offset-2" : "bg-teal-soft text-teal-strong ring-2 ring-teal ring-inset"),
+        selected && (isToday ? "ring-2 ring-azure ring-offset-2" : "bg-azure-soft text-azure-strong ring-2 ring-azure ring-inset"),
       )}
     >
       {/* short when it only has dots, taller when it lists events */}
@@ -492,7 +492,7 @@ function WeekRow({
   const label = `${dayLabel(day, today)}: ${events.length} ${events.length === 1 ? "item" : "items"}${done.length ? `, ${done.length} done` : ""}`;
   const max = 6;
   return (
-    <div className={cx("flex items-stretch gap-3 rounded-[14px] p-1.5 transition-colors", selected ? "bg-teal-soft/70 ring-2 ring-teal ring-inset" : "hover:bg-soft/60")}>
+    <div className={cx("flex items-stretch gap-3 rounded-[14px] p-1.5 transition-colors", selected ? "bg-azure-soft/70 ring-2 ring-azure ring-inset" : "hover:bg-soft/60")}>
       <button
         type="button"
         aria-label={label}
@@ -568,7 +568,7 @@ function EventCard({ it, today, late = false }: { it: Item; today: IsoDate; late
     >
       <span className="flex w-10 shrink-0 flex-col items-center justify-center border-r border-line pr-2 text-center">
         <span className={cx("text-[16px] leading-none font-semibold tabular-nums", late ? "text-red-text" : d < today && it.type === "event" && "text-muted")}>{Number(d.slice(8, 10))}</span>
-        <span className={cx("mt-1 text-[10px] font-semibold tracking-wide uppercase", late ? "text-red-text" : isToday ? "text-teal-strong" : "text-muted")}>
+        <span className={cx("mt-1 text-[10px] font-semibold tracking-wide uppercase", late ? "text-red-text" : isToday ? "text-azure-strong" : "text-muted")}>
           {/* an overdue date can be in an earlier month, so it shows the month */}
           {late ? MONTHS[Number(d.slice(5, 7)) - 1]?.slice(0, 3) : isToday ? "Today" : WEEKDAYS[isoWeekday(d) - 1]}
         </span>

@@ -9,6 +9,22 @@
      the app's top bar (56px) and the demo banner (30px) */
   .calc {
     --calc-top: 0px;
+    /* the app's palette (9 Dec 2026): Dark Azure accent; passed checks in the app's green */
+    --text: var(--color-ink);
+    --solid: var(--color-ink);
+    --border: var(--color-line);
+    --border-row: var(--color-divider);
+    --border-input: var(--color-line-strong);
+    --accent: var(--color-azure);
+    --accent-hover: var(--color-azure-hover);
+    --accent-strong: var(--color-azure-strong);
+    --ring: rgba(0, 99, 142, 0.22);
+    --pass-fg: var(--color-green-fg);
+    --pass-bg: var(--color-green-bg);
+    --ok-bg: #f3faf6;
+    --ok-border: #cfeadb;
+    --found-bg: #eef8f2;
+    --found-border: #cfeadb;
   }
   @media (max-width: 1023.98px) {
     .calc {
@@ -51,8 +67,8 @@
   }
 
   .calc .pill.record {
-    background: #e7f8f6;
-    color: #0e8a7b;
+    background: var(--color-azure-soft);
+    color: var(--color-azure-strong);
   }
   .calc .reason-input {
     display: block;

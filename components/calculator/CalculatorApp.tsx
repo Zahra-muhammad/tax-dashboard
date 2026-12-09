@@ -11,7 +11,9 @@ import {
   submitCalculationAction,
   takeBackCalculationAction,
   type CalcActionResult,
+  type ClientChoice,
   type RecordField,
+  type ReturnChoice,
 } from '@/app/(app)/calculator/actions';
 import { uploadDocument } from '@/components/documents/upload';
 import { applyCalculatorSettings } from '@/lib/calculator/apply';
@@ -36,6 +38,7 @@ import { Header } from './Header';
 import { Headline } from './Headline';
 import { Profile, type Update } from './Profile';
 import { ReviewBar, type CurrentVersion, type ReviewAction } from './ReviewBar';
+import { SaveToClient } from './SaveToClient';
 import { SettingsView } from './SettingsView';
 import { Upload } from './Upload';
 import { Vat } from './Vat';
@@ -158,6 +161,12 @@ export function CalculatorApp(props: CalculatorAppProps) {
   const [missing, setMissing] = useState<StaffEdit[]>([]);
   const [acting, setActing] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
+  // FinApt: the quick calculator's "Save to a client" (the files read are kept for it)
+  const rawFiles = useRef(new Map<string, File>());
+  const uploaded = useRef<{ clientId: string; byFile: Map<string, string> } | null>(null);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const current = props.current ?? null;
   const locked = inTask && (props.task!.filed || current?.status === 'in_review' || (current?.status === 'approved' && !unlocked));
@@ -249,6 +258,7 @@ export function CalculatorApp(props: CalculatorAppProps) {
         const buf = await f.arrayBuffer();
         const { parsed, grids: g } = /\.pdf$/i.test(f.name) ? await parsePdf(buf, f.name) : parseFile(buf, f.name);
         grids.current.set(parsed.id, g);
+        rawFiles.current.set(parsed.id, f);
         added.push(parsed);
       } catch (e) {
         if (e instanceof RefusedFileError) refused.push(`${f.name}: ${e.message}`);
@@ -305,6 +315,7 @@ export function CalculatorApp(props: CalculatorAppProps) {
   const removeFile = (id: string) => {
     const all = files.filter((f) => f.id !== id);
     grids.current.delete(id);
+    rawFiles.current.delete(id);
     setFiles(all);
     setWs((w) => applyParsedFiles(w, all, 'replace'));
   };
@@ -331,6 +342,43 @@ export function CalculatorApp(props: CalculatorAppProps) {
     setSaved(JSON.stringify(ws));
     setUnlocked(false);
     after(r);
+  };
+
+  /** Quick calculator: keep this calculation on a client's CT or VAT return, with its files. */
+  const saveToClient = async (client: ClientChoice, ret: ReturnChoice) => {
+    setSaveBusy(true);
+    setSaveError(null);
+    if (uploaded.current?.clientId !== client.id) uploaded.current = { clientId: client.id, byFile: new Map() };
+    const kept = uploaded.current.byFile;
+    const ids: string[] = [];
+    const notStored: string[] = [];
+    for (const f of files) {
+      const done = kept.get(f.id);
+      if (done) {
+        ids.push(done);
+        continue;
+      }
+      const raw = rawFiles.current.get(f.id);
+      if (!raw) continue;
+      const r = await uploadDocument(raw, {
+        clientId: client.id,
+        taskId: ret.taskId,
+        docType: f.detected === 'fs' || f.detected === 'tb' || f.detected === 'fs_tb' || f.detected === 'gl' ? 'Financial Statements' : 'Other',
+      });
+      if ('id' in r) {
+        ids.push(r.id);
+        kept.set(f.id, r.id);
+      } else notStored.push(f.name);
+    }
+    const r = await saveCalculationAction({ taskId: ret.taskId, workspace: ws, documentIds: ids });
+    setSaveBusy(false);
+    if (!r.ok) {
+      setSaveError(r.error);
+      return;
+    }
+    setSaveOpen(false);
+    setToast(`Saved to ${client.name}: ${ret.label}.${notStored.length ? ` Not kept with the client’s documents: ${notStored.join(', ')}.` : ''}`);
+    router.push(`/clients/${client.id}?tab=calculations&calc_saved=${r.version ?? ''}`);
   };
 
   const act = async (kind: ReviewAction, comment?: string) => {
@@ -407,7 +455,8 @@ export function CalculatorApp(props: CalculatorAppProps) {
           badge={badge}
           title={title}
           status={status}
-          onSave={inTask && !locked ? save : undefined}
+          onSave={inTask ? (!locked ? save : undefined) : () => setSaveOpen(true)}
+          saveLabel={inTask ? undefined : 'Save to a client'}
           saving={acting}
           onVersions={inTask ? () => setShowVersions(true) : undefined}
           onExcel={exportExcel}
@@ -495,10 +544,21 @@ export function CalculatorApp(props: CalculatorAppProps) {
         <p className="footer-note">
           {inTask
             ? 'Files are read in this browser and kept with the client’s documents (private storage). Each save is a version; an approved version is read-only.'
-            : 'Quick check: files are read in this browser only, and nothing is saved. Open the calculator from a CT or VAT return task to save it to a client.'}
+            : 'Quick check: files are read in this browser only, and nothing is kept until you use “Save to a client”: it then goes on the client’s CT or VAT return, with the files, and shows in their profile.'}
         </p>
       </div>
       {showVersions && <VersionsPanel versions={props.versions ?? []} onClose={() => setShowVersions(false)} />}
+      {saveOpen && (
+        <SaveToClient
+          onClose={() => {
+            setSaveOpen(false);
+            setSaveError(null);
+          }}
+          onPick={saveToClient}
+          busy={saveBusy}
+          error={saveError}
+        />
+      )}
       {toast && (
         <div className="toast" role="status" aria-live="polite">
           {toast}

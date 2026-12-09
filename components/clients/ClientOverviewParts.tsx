@@ -4,10 +4,9 @@
  * All server-rendered; the data comes from lib/data/client-overview.ts.
  */
 import Link from "next/link";
-import { cx, EmptyState, TaxDot, type TaxKey } from "@/components/ui/basics";
+import { cx, EmptyState } from "@/components/ui/basics";
 import { Icon, type IconName } from "@/components/ui/icons";
 import type { ActivityItem, ChangeEntry, OnboardingStep, WaitingSummary } from "@/lib/clients/overview";
-import type { StageBar } from "@/lib/data/client-overview";
 import { dubaiDateOf, fmtDateTime } from "@/lib/format";
 import { formatAed } from "@/lib/money";
 import { formatDate, isIsoDate, type IsoDate } from "@/lib/tax-rules/dates";
@@ -32,17 +31,17 @@ export function OnboardingTimeline({ steps }: { steps: OnboardingStep[] }) {
                 <span
                   className={cx(
                     "relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full",
-                    s.done ? "bg-ink text-on-ink" : s.current ? "bg-card text-teal ring-2 ring-teal" : "bg-card text-faint ring-1 ring-line-strong",
+                    s.done ? "bg-ink text-on-ink" : s.current ? "bg-card text-azure ring-2 ring-azure" : "bg-card text-faint ring-1 ring-line-strong",
                   )}
                 >
-                  {s.done ? <Icon name="check" size={14} /> : s.current ? <span className="size-2 rounded-full bg-teal" /> : null}
+                  {s.done ? <Icon name="check" size={14} /> : s.current ? <span className="size-2 rounded-full bg-azure" /> : null}
                 </span>
                 {/* the dotted line to the next step (laptop) */}
                 {i < steps.length - 1 ? <span aria-hidden className="ml-2 hidden h-px flex-1 border-t-2 border-dotted border-line-strong sm:block" /> : null}
               </div>
               <div className="min-w-0">
-                <p className={cx("text-[14px] font-semibold", later && "text-muted", s.current && "text-teal-strong")}>{s.label}</p>
-                <p className={cx("text-[12.5px]", s.current ? "text-teal-strong" : "text-muted")}>
+                <p className={cx("text-[14px] font-semibold", later && "text-muted", s.current && "text-azure-strong")}>{s.label}</p>
+                <p className={cx("text-[12.5px]", s.current ? "text-azure-strong" : "text-muted")}>
                   {s.done ? (s.at ? dayText(s.at) : (s.note ?? "Done")) : s.current ? (s.note ?? "In progress") : (s.note ?? "Not yet")}
                   <span className="sr-only">{s.done ? " (done)" : s.current ? " (current step)" : " (later)"}</span>
                 </p>
@@ -186,7 +185,7 @@ export function WhatChanged({ changes, historyHref }: { changes: ChangeEntry[]; 
                   <span className="flex flex-wrap items-center gap-x-2 font-mono text-[13px]">
                     <s className="text-muted decoration-muted">{c.before}</s>
                     <Icon name="arrowRight" size={13} className="text-faint" />
-                    <span className="font-medium text-teal-strong">{c.after}</span>
+                    <span className="font-medium text-azure-strong">{c.after}</span>
                   </span>
                   <span className="block text-[12px] text-muted">
                     Changed by {e.who}, {fmtDateTime(e.at)}
@@ -201,49 +200,6 @@ export function WhatChanged({ changes, historyHref }: { changes: ChangeEntry[]; 
   );
 }
 
-// ------------------------------------------------------- one bar per service
-export function StageBars({ bars }: { bars: StageBar[] }) {
-  return (
-    <section className="rounded-card border border-line bg-card px-5 pt-4 pb-2">
-      <h2 className="pb-3 text-[16px] font-semibold">Open services</h2>
-      {bars.length === 0 ? (
-        <div className="border-t border-divider">
-          <EmptyState title="No open work 🎉" />
-        </div>
-      ) : (
-        <ul className="divide-y divide-divider border-t border-divider">
-          {bars.map((b) => {
-            const at = Math.max(0, b.stages.indexOf(b.stage));
-            return (
-              <li key={b.taskId} className="py-3">
-                <Link href={`/tasks/${b.taskId}`} className="block hover:opacity-80">
-                  <span className="flex items-center justify-between gap-3">
-                    <span className="flex min-w-0 items-center gap-2 text-[14px] font-medium">
-                      <TaxDot tax={b.tax as TaxKey} />
-                      <span className="truncate">
-                        {b.service}
-                        {b.period ? <span className="font-normal text-muted"> · {b.period}</span> : null}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-[12.5px] text-muted">
-                      Step {at + 1} of {b.stages.length}: <span className="text-ink">{b.stage}</span>
-                    </span>
-                  </span>
-                  <span className="mt-2 flex gap-1" aria-hidden>
-                    {b.stages.map((st, i) => (
-                      <span key={st} title={st} className={cx("h-1.5 flex-1 rounded-full", i < at ? "bg-ink" : i === at ? "bg-teal" : "bg-track")} />
-                    ))}
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 // ---------------------------------------------------------------- activity
 const ACT: Record<ActivityItem["kind"], { icon: IconName; className: string }> = {
   email: { icon: "outbox", className: "bg-blue-bg text-blue-fg" },
@@ -251,7 +207,7 @@ const ACT: Record<ActivityItem["kind"], { icon: IconName; className: string }> =
   call: { icon: "phone", className: "bg-soft text-ink-2" },
   meeting: { icon: "team", className: "bg-soft text-ink-2" },
   message: { icon: "message", className: "bg-soft text-ink-2" },
-  stage: { icon: "arrowRight", className: "bg-teal-soft text-teal-strong" },
+  stage: { icon: "arrowRight", className: "bg-azure-soft text-azure-strong" },
   payment: { icon: "check", className: "bg-green-bg text-green-fg" },
 };
 

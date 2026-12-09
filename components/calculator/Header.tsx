@@ -16,8 +16,10 @@ export function Header(props: {
   title: string;
   /** FinApt: e.g. "Version 3 · in review". */
   status: string;
-  /** FinApt: Save (task calculator only; hidden when read-only). */
+  /** FinApt: Save (hidden when read-only); in the quick calculator it opens "Save to a client". */
   onSave?: () => void;
+  /** FinApt: the save button's words ("Save to a client" in the quick calculator). */
+  saveLabel?: string;
   saving?: boolean;
   /** FinApt: the versions panel (task calculator only). */
   onVersions?: () => void;
@@ -77,7 +79,7 @@ export function Header(props: {
         </button>
         {props.onSave && (
           <button type="button" className="primary" onClick={props.onSave} disabled={props.saving}>
-            {props.saving ? 'Saving…' : 'Save'}
+            {props.saving ? 'Saving…' : (props.saveLabel ?? 'Save')}
           </button>
         )}
       </div>

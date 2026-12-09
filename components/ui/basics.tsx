@@ -95,7 +95,7 @@ export function EmptyState({ title, children, icon = "○" }: { title: string; c
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
 const BUTTON: Record<ButtonVariant, string> = {
-  primary: "bg-teal text-white hover:bg-teal-hover disabled:bg-faint",
+  primary: "bg-azure text-white hover:bg-azure-hover disabled:bg-faint",
   secondary: "border border-line-strong bg-card text-ink hover:bg-hover disabled:text-faint",
   ghost: "text-ink hover:bg-hover disabled:text-faint",
   danger: "border border-line-strong bg-card text-red-fg hover:bg-red-bg disabled:text-faint",
