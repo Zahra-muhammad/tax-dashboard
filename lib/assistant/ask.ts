@@ -4,7 +4,7 @@ import type { ChatTurn } from "./types";
 export type AskEvent = { step: string } | { turn: ChatTurn } | { error: string };
 
 /** The answer or an error; `onStep` is told what it is doing meanwhile. Throws if the server can't be reached. */
-export async function ask(body: { text: string; path: string }, onStep: (step: string) => void, f: typeof fetch = fetch): Promise<{ turn: ChatTurn } | { error: string }> {
+export async function ask(body: { text: string; path: string; chat: string | null }, onStep: (step: string) => void, f: typeof fetch = fetch): Promise<{ turn: ChatTurn } | { error: string }> {
   const res = await f("/api/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
   if (!res.body || !/json/.test(res.headers.get("content-type") ?? "")) throw new Error("No answer from the server");
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();

@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import type { AskEvent } from "@/lib/assistant/ask";
+import { chatIdSchema } from "@/lib/assistant/chats";
 import { getCurrentUser } from "@/lib/auth/session";
 import { askAssistant, BROKEN } from "@/lib/data/assistant-chat";
 import { logError } from "@/lib/log-error";
@@ -11,8 +12,10 @@ export const maxDuration = 60;
 const CLAUDE_MS = 45_000;
 
 const askSchema = z.object({
-  text: z.string().trim().min(1, "Type a question first.").max(1000, "Please keep it under 1,000 characters."),
+  text: z.string().trim().min(1, "Type a question first.").max(2000, "Please keep it under 2,000 characters."),
   path: z.string().max(500).refine((p) => p.startsWith("/") && !p.startsWith("//")).catch("/dashboard"),
+  /** one of the person's own chats, or null to start a new one */
+  chat: chatIdSchema.nullable(),
 });
 
 /**

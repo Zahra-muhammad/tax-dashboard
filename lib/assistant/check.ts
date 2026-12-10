@@ -1,7 +1,8 @@
 /**
  * Checks and tidies what Claude wrote, before anyone sees it. Pure.
  *   - every amount, percentage, date and number of days must be in what it looked up (or in what
- *     the person typed): it can't bring in a tax figure or a deadline of its own;
+ *     the person typed): it can't bring in a tax figure or a deadline of its own. Only small talk
+ *     and general help ("boil it for 2 days"), with nothing about tax or work in it, is let off;
  *   - links only open pages of this app, and only tasks and clients that exist;
  *   - the marks ("[S1]") become sources, and a tax rule is shown word for word beside them.
  */
@@ -38,6 +39,14 @@ function claims(text: string): { shown: string; n: string }[] {
   for (const m of text.matchAll(/\b(\d+)(?:[ -](?:business|working|calendar))?[ -](?:days?|weeks?|months?|years?)\b/gi)) out.push({ shown: m[0], n: plain(m[1]!) });
   return out;
 }
+
+const WORK = /\b(?:tax\w*|vat|ct|corporate|trn|tin|fta|federal|emara\w*|uae|emirates|law\w*|legal\w*|decree|cabinet|ministerial|regulations?|rules?|penalt\w*|fines?|thresholds?|deadlines?|due|limits?|fil(?:e|es|ed|ing)|returns?|refunds?|(?:de|re)?-?regist\w+|rates?|relief|exempt\w*|zero-rated|losses|profits?|income|revenue|transfer pricing|pillar|e-?invoic\w*|excise|customs|free ?zones?|qfzp|rulings?|audit\w*|records?|accounts?|licen[cs]e\w*|clients?|tasks?|invoices?|proposals?|fees?)\b/i;
+
+/**
+ * Could this be about tax or FinApt's work? Then every figure has to be looked up. When in doubt
+ * the answer is yes: also for other alphabets, where these words can't be recognised.
+ */
+export const aboutWork = (text: string): boolean => WORK.test(text) || /(?!\p{Script=Latin})\p{L}/u.test(text);
 
 /** The figures in an answer that are in none of the texts it was given. Empty = fine. */
 export function unknownFigures(answer: string, given: readonly string[]): string[] {

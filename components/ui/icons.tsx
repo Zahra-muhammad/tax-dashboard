@@ -37,7 +37,9 @@ export type IconName =
   | "coins"
   | "calculator"
   | "chevronDown"
-  | "spinner";
+  | "spinner"
+  | "send"
+  | "idea";
 
 const PATHS: Record<IconName, ReactNode> = {
   dashboard: (
@@ -189,6 +191,8 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   spinner: <path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5" />,
+  send: <path d="M12 19V5.5M6 11l6-6 6 6" />,
+  idea: <path d="M9.5 18.500h5M10.500 21h3M12 3.500a5.800 5.800 0 0 0-3.500 10.400c.700.600 1 1.200 1 2.100h5c0-.900.300-1.500 1-2.100A5.800 5.800 0 0 0 12 3.500z" />,
   chevronDown: <path d="m6 9.5 6 6 6-6" />,
   logout: (
     <>

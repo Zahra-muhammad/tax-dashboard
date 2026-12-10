@@ -4,13 +4,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { signOut } from "@/app/login/actions";
-import { AssistantPanel } from "@/components/assistant/AssistantPanel";
+import { Assistant } from "@/components/assistant/Assistant";
 import { gsap, reducedMotion } from "@/components/motion/gsap";
 import { NavProgress } from "@/components/motion/NavProgress";
 import { BellButton, NotificationPanel } from "@/components/notifications/NotificationBell";
 import { useNotifications } from "@/components/notifications/useNotifications";
 import { cx } from "@/components/ui/basics";
 import { Icon, type IconName } from "@/components/ui/icons";
+import { firstName } from "@/lib/assistant/chats";
 import type { NavGroup, NavItem, NavLink, Role, TaxCode } from "@/lib/auth/permissions";
 import { searchPages } from "@/lib/search/pages";
 import { SearchPalette } from "./SearchPalette";
@@ -23,8 +24,8 @@ interface Props {
   roleLabel: string;
   /** how many notifications are unread (the bell); left out in the preview, which has no bell */
   unread?: number;
-  /** FinApt's own assistant (Settings → General switches it off) */
-  assistant?: boolean;
+  /** the assistant in the corner, with Claude or on its own; left out = switched off (Settings → General) */
+  assistant?: "claude" | "simple";
   /** Preview mode: a strip at the top, and "Log out" becomes a link to /setup. */
   preview?: ReactNode;
   children: ReactNode;
@@ -68,13 +69,13 @@ const IDLE = "text-frame-text hover:bg-frame-2 hover:text-frame-ink";
  * folds open with its five taxes) and the person in a small card at the bottom.
  * The pages sit in one light rounded panel to the right. On phones the menu is a
  * button at the top that opens the same menu.
- * The bell (notifications) sits next to the logo; on phones, in the top bar. "Ask the
- * assistant" opens its panel at the right, which stays open from page to page.
+ * The bell (notifications) sits next to the logo; on phones, in the top bar. The
+ * assistant is the round face at the bottom right of every page.
  * Menu order is the brief's: Dashboard, My Work, Calendar, Clients, Calculator,
  * Services (Corporate Tax, VAT, Transfer Pricing, E-invoicing, Pillar Two "On hold"),
  * then Proposals, Payments, Team, Settings.
  */
-export function AppShell({ nav, role, userName, roleLabel, unread, assistant = false, preview, children }: Props) {
+export function AppShell({ nav, role, userName, roleLabel, unread, assistant, preview, children }: Props) {
   // the preview strip is 30px tall; the menu and the panel sit below it
   const banner = Boolean(preview);
   const pathname = usePathname();
@@ -87,9 +88,6 @@ export function AppShell({ nav, role, userName, roleLabel, unread, assistant = f
   const notifications = useNotifications(unread ?? 0, hasBell);
   const [bellOpen, setBellOpen] = useState(false);
   const closeBell = useCallback(() => setBellOpen(false), []);
-  const hasAssistant = assistant && !preview;
-  // stays open from page to page (the shell isn't rebuilt when you move)
-  const [chatOpen, setChatOpen] = useState(false);
   // phones: the menu slides in from the left
   const sheetRef = useRef<HTMLDivElement>(null);
   const shadeRef = useRef<HTMLButtonElement>(null);
@@ -226,20 +224,6 @@ export function AppShell({ nav, role, userName, roleLabel, unread, assistant = f
         ) : null}
       </button>
 
-      {/* phones have it in the top bar */}
-      {hasAssistant && where === "desk" ? (
-        <button
-          type="button"
-          onClick={() => setChatOpen((o) => !o)}
-          aria-expanded={chatOpen}
-          data-testid="assistant-open"
-          className="mx-3 mt-2 flex h-8 items-center gap-2 rounded-[9px] border border-frame-line bg-frame-2 px-2.5 text-left text-[12.5px] text-frame-text transition-colors hover:border-azure-light/40 hover:text-frame-ink"
-        >
-          <Icon name="chat" size={14} />
-          <span className="flex-1">Ask the assistant</span>
-        </button>
-      ) : null}
-
       <div aria-hidden className="mx-4 mt-4 border-t border-frame-line" />
 
       <ul className="flex-1 space-y-0.5 overflow-y-auto px-3 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -305,17 +289,6 @@ export function AppShell({ nav, role, userName, roleLabel, unread, assistant = f
               <span className="text-[15px] font-semibold text-frame-ink">FinApt Tax</span>
             </Link>
             <div className="flex items-center gap-2.5">
-              {hasAssistant ? (
-                <button
-                  type="button"
-                  onClick={() => setChatOpen((o) => !o)}
-                  aria-expanded={chatOpen}
-                  aria-label="Ask the assistant"
-                  className="flex size-9 items-center justify-center rounded-[10px] bg-frame-2 text-frame-text ring-1 ring-frame-line"
-                >
-                  <Icon name="chat" size={17} />
-                </button>
-              ) : null}
               {hasBell ? (
                 <BellButton unread={notifications.unread} open={bellOpen} onClick={() => setBellOpen((o) => !o)} className="size-9 rounded-[10px] bg-frame-2 ring-1 ring-frame-line" />
               ) : null}
@@ -342,14 +315,16 @@ export function AppShell({ nav, role, userName, roleLabel, unread, assistant = f
             )}
           >
             {/* laptops: everything inside the panel 10% smaller (user, 9 Dec 2026) */}
-            <div className="flex min-h-full flex-col px-4 py-5 sm:px-7 lg:pt-6 lg:pb-8 lg:[zoom:0.9]">
+            {/* room at the bottom, so the end of a page can scroll clear of the assistant's face */}
+            <div className={cx("flex min-h-full flex-col px-4 pt-5 sm:px-7 lg:pt-6 lg:[zoom:0.9]", assistant && !preview ? "pb-20 xl:has-[[data-fill]]:pb-8" : "pb-5 lg:pb-8")}>
               <div className="mx-auto w-full max-w-[1320px] flex-1 lg:max-w-[1460px] xl:has-[[data-fill]]:flex xl:has-[[data-fill]]:flex-col">{children}</div>
             </div>
           </main>
         </div>
       </div>
 
-      {chatOpen && hasAssistant ? <AssistantPanel onClose={() => setChatOpen(false)} /> : null}
+      {/* stays as it is from page to page (the shell isn't rebuilt when you move) */}
+      {assistant && !preview ? <Assistant name={firstName(userName)} lead={role !== "staff"} outsideAi={assistant === "claude"} /> : null}
 
       {bellOpen && hasBell ? <NotificationPanel data={notifications} role={role} onClose={closeBell} /> : null}
 

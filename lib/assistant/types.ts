@@ -56,6 +56,8 @@ export const replySchema = z.object({
   by: z.literal("claude").optional(),
   /** something to know about the answer, e.g. that Claude couldn't be reached */
   note: z.string().optional(),
+  /** which of the person's chats it belongs to (chats.ts); left out = before there were several */
+  chat: z.uuid().optional(),
 });
 export type AssistantReply = z.infer<typeof replySchema>;
 
@@ -112,9 +114,11 @@ export function newDraft(intent: Draft["intent"], over: Partial<Draft> = {}): Dr
 export const OUTCOMES = ["answered", "asked", "proposed", "not_understood", "no_answer", "refused", "confirmed", "done", "failed", "cancelled", "undone"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
-/** One question and its answer, as the chat panel shows it. */
+/** One question and its answer, as the chat shows it. */
 export interface ChatTurn {
   id: string;
+  /** its chat (chats.ts) */
+  chat: string;
   question: string;
   reply: AssistantReply;
   outcome: Outcome;

@@ -31,7 +31,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 /** The saved text can't know whether FinApt switched Claude on (ASSISTANT_API_KEY), so this says it as it is. */
 const assistantText = () =>
-  `The help panel on every page. Off = nobody sees it. ${usesOutsideAi() ? "Claude, an outside AI service, answers: the chat and what it looks up (client names, tasks, deadlines, checklists, colleagues’ names) are sent there. Never files, contact details, TRNs, ID numbers or money." : "No outside AI service is used."}`;
+  `The round face at the bottom right of every page, with a chat for each person. Off = nobody sees it. ${usesOutsideAi() ? "Claude, an outside AI service, answers: the chat and what it looks up (client names, tasks, deadlines, checklists, colleagues’ names) are sent there. Never files, contact details, TRNs, ID numbers or money." : "No outside AI service is used."}`;
 
 export default async function GeneralSettingsPage() {
   const { allowed } = await userFor("settings-admin");

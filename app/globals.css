@@ -8,8 +8,8 @@
  * (#000000, #141414) for the frame and menu outside, Charcoal (#2B2B2B) for its
  * lines, Paper White for the panel that holds the pages, ONE Dark Azure accent
  * (#00638E: primary buttons, the menu's current page) and Light Azure (#BFD8E3)
- * for soft highlights. The palette's gradient is not used: no gradients, no heavy
- * shadows. 14–16px corners, Inter. The calculator (Phase 8) uses the same values.
+ * for soft highlights. The palette's gradient is not used: no gradients (only the
+ * assistant has one, see bot-*), no heavy shadows. 14–16px corners, Inter. The calculator (Phase 8) uses the same values.
  */
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
@@ -77,6 +77,16 @@
   --color-yellow-bg: #fff7d1;
   --color-yellow-fg: #7a5d00;
   --color-yellow-line: #f2d675;
+
+  /* the assistant only (the user's two pictures, 10 Dec 2026): its chat is soft lilac and
+     pink, with a gradient in its title and its tile. Nothing else in the app uses these. */
+  --color-bot: #7f60e0; /* lilac: the title's start, the Send button */
+  --color-bot-pink: #c94f88; /* the title's end */
+  --color-bot-dot: #efaed2; /* the three dots */
+  --color-bot-bubble: #f1ecfd; /* what the person typed */
+  --color-bot-tile-1: #fdecef; /* the tile behind its face */
+  --color-bot-tile-2: #f2e6fb;
+  --color-bot-tile-3: #dbe4ff;
 
   --radius-card: 16px;
 }

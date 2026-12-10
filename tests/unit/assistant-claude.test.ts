@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ask } from "@/lib/assistant/ask";
 import { chat, type Earlier } from "@/lib/assistant/chat";
-import { checkLinks, unknownFigures } from "@/lib/assistant/check";
+import { aboutWork, checkLinks, unknownFigures } from "@/lib/assistant/check";
 import { claudeClient, claudeConfig, DEFAULT_CLAUDE_MODEL, whyNot, withoutPrivate, type ClaudeConfig } from "@/lib/assistant/claude";
 import { blocks, inline } from "@/lib/assistant/format";
 import { actionSchema, replySchema } from "@/lib/assistant/types";
+import { isoDate } from "@/lib/tax-rules/dates";
 import { CORAL, FALCON, office, PRIYA, SADAF, T } from "./assistant-fixtures";
 
 const config: ClaudeConfig = { key: "test-key-not-real", model: DEFAULT_CLAUDE_MODEL };
@@ -76,6 +77,15 @@ describe("what is sent", () => {
     expect(call.body.messages[1]?.content).toBe(`[VAT return](task:${r8(T.vatReturnFalcon)}) is open.`);
     // it knows its card was not confirmed, what day it is, and who is asking
     expect(call.body.messages[4]?.content).toMatch(/Today is Thursday 10 Dec 2026[\s\S]*Hana Head \(Head of department\)[\s\S]*was not confirmed[\s\S]*who has it now\?$/);
+  });
+
+  it("a chat from another day can be picked up again: it knows when that was", async () => {
+    const { sent, say } = fake("Yes.");
+    const old = { reply: { text: "Two tasks.", by: "claude" as const }, outcome: "answered" as const, result: null };
+    await say("and now?", { earlier: [{ ...old, question: "what is due?", day: isoDate("2026-12-08") }, { ...old, question: "and for me?", day: isoDate("2026-12-10") }] });
+    const [first, , second] = sent[0]!.body.messages;
+    expect(first?.content).toBe("<note>Asked on 8 Dec 2026. Things may have changed since.</note>\nwhat is due?");
+    expect(second?.content).toBe("and for me?"); // today
   });
 
   it("knows the page: “this client” is the one on the screen", async () => {
@@ -199,6 +209,25 @@ describe("what it writes is checked before anyone sees it", () => {
     expect(t.reply.quotes?.length).toBeGreaterThan(0);
   });
 
+  it("general help isn't held back, but anything that could be tax or work still is", async () => {
+    const cake = fake("Keep it in the fridge for 2 days.");
+    expect((await cake.say("how long does a cake keep?")).reply.text).toBe("Keep it in the fridge for 2 days.");
+    expect(cake.sent).toHaveLength(1);
+    // the same kind of figure, with a tax word in the question, the answer or the question before
+    for (const [question, answer, before] of [
+      ["how long do I have to register?", "You have 30 days.", ""],
+      ["how long do I have?", "You have 30 days to file the return.", ""],
+      ["how long do I have?", "You have 30 days.", "what is the VAT deadline?"],
+      ["كم المدة؟", "You have 30 days.", ""],
+    ] as const) {
+      const { sent, say } = fake(answer);
+      const t = await say(question, { earlier: before ? [{ question: before, reply: { text: "Let me see." }, outcome: "answered", result: null }] : [] });
+      expect(t.reply.text, question).not.toContain("30 days");
+      expect(sent, question).toHaveLength(2);
+    }
+    expect(aboutWork("a birthday message for a friend")).toBe(false);
+  });
+
   it("figures: amounts, percentages, lengths of time and dates; names and counts are free", () => {
     const known = ["The limit is AED 375,000. The rate is 9%. File within 28 days, by 2026-12-28."];
     expect(unknownFigures("Above AED 375,000 it is 9%. You have 28 days, until 28 December.", known)).toEqual([]);
@@ -247,6 +276,7 @@ describe("showing an answer", () => {
       { kind: "list", numbered: false, start: 1, items: [[{ kind: "bold", text: "First" }, { kind: "text", text: ": " }, { kind: "link", text: "Falcon", href: "/clients/1" }], [{ kind: "text", text: "Second" }]] },
       { kind: "text", lines: [[{ kind: "text", text: "That is all." }], [{ kind: "text", text: "Really." }]] },
     ]);
+    expect(blocks("Copy this:\n---\nDear team,\n***")).toEqual(["Copy this:", "Dear team,"].map((text) => ({ kind: "text", lines: [[{ kind: "text", text }]] })));
     expect(blocks("1. Open\n2. Press")).toMatchObject([{ kind: "list", numbered: true, items: { length: 2 } }]);
     expect(inline("[x](https://evil.example) <b>hi</b> [y](//evil.example)").every((i) => i.kind === "text")).toBe(true);
   });
@@ -257,9 +287,9 @@ describe("showing an answer", () => {
     const body = new ReadableStream({ start: (c) => (pieces.forEach((p) => c.enqueue(new TextEncoder().encode(p))), c.close()) });
     const steps: string[] = [];
     const f = (async () => new Response(body, { headers: { "content-type": "application/x-ndjson" } })) as unknown as typeof fetch;
-    expect(await ask({ text: "q", path: "/" }, (s) => steps.push(s), f)).toEqual({ turn });
+    expect(await ask({ text: "q", path: "/", chat: null }, (s) => steps.push(s), f)).toEqual({ turn });
     expect(steps).toEqual(["Looking at the tasks…"]);
     const login = (async () => new Response("<html>", { headers: { "content-type": "text/html" } })) as unknown as typeof fetch;
-    await expect(ask({ text: "q", path: "/" }, () => undefined, login)).rejects.toThrow();
+    await expect(ask({ text: "q", path: "/", chat: null }, () => undefined, login)).rejects.toThrow();
   });
 });

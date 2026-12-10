@@ -26,7 +26,8 @@ export function blocks(text: string): Block[] {
   let gap = false;
   for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
     const line = raw.replace(/^#{1,6}\s+/, "").trimEnd();
-    if (!line.trim()) {
+    // a line of dashes only separates
+    if (!line.trim() || /^\s*([-*_])\1{2,}$/.test(line)) {
       gap = true;
       continue;
     }

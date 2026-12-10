@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { buildNav, ROLE_LABELS } from "@/lib/auth/permissions";
 import { getCurrentUser } from "@/lib/auth/session";
-import { assistantShown } from "@/lib/data/assistant";
+import { assistantShown, usesOutsideAi } from "@/lib/data/assistant";
 import { parseNavCounts } from "@/lib/nav-counts";
 import { bellCount } from "@/lib/notifications/data";
 import { createClient } from "@/lib/supabase/server";
@@ -34,7 +34,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     counts: parseNavCounts(counts.data),
   });
   return (
-    <AppShell nav={nav} role={user.role} userName={user.full_name} roleLabel={ROLE_LABELS[user.role]} unread={unread} assistant={assistant}>
+    <AppShell nav={nav} role={user.role} userName={user.full_name} roleLabel={ROLE_LABELS[user.role]} unread={unread} assistant={assistant ? (usesOutsideAi() ? "claude" : "simple") : undefined}>
       {children}
     </AppShell>
   );

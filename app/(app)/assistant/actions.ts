@@ -6,17 +6,19 @@ import { after } from "next/server";
 import { z } from "zod";
 import { sendReminderAction } from "@/app/(app)/tasks/actions";
 import { assignTasksAction } from "@/app/(app)/team/actions";
+import { chatIdSchema, type ChatSummary } from "@/lib/assistant/chats";
 import type { AssistantAction, ChatTurn } from "@/lib/assistant/types";
 import { getCurrentUser, type CurrentUser } from "@/lib/auth/session";
-import { assistantEnabled, usesOutsideAi, warmUpAssistant } from "@/lib/data/assistant";
-import { ASSISTANT_OFF as OFF, BROKEN, FRESH_MS, myTurns, toTurn, TURN, turnRow, type Done, type Undo } from "@/lib/data/assistant-chat";
+import { assistantEnabled, warmUpAssistant } from "@/lib/data/assistant";
+import { ASSISTANT_OFF as OFF, BROKEN, FRESH_MS, inChat, myChats, myTurns, toTurn, TURN, turnRow, type Done, type Undo } from "@/lib/data/assistant-chat";
 import { friendlyError, logError } from "@/lib/log-error";
 import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { createClient } from "@/lib/supabase/server";
 import { viaAssistant } from "@/lib/supabase/via";
 import { createTaskFrom } from "@/lib/tasks/create";
 
-const CHAT_LENGTH = 30;
+/** how much of a chat is shown when it is opened again */
+const CHAT_LENGTH = 40;
 
 async function start(): Promise<{ user: CurrentUser; supabase: SupabaseClient; on: boolean }> {
   const user = await getCurrentUser();
@@ -24,24 +26,29 @@ async function start(): Promise<{ user: CurrentUser; supabase: SupabaseClient; o
   return { user, supabase, on: await assistantEnabled(supabase) };
 }
 
-export interface OpenChat {
-  turns: ChatTurn[];
-  /** Claude answers: the panel says so, and what it can help with */
-  outsideAi: boolean;
-  firstName: string;
-  lead: boolean;
-}
-
-export async function loadChatAction(): Promise<OpenChat | { error: string }> {
+/** The person's own chats, the latest first. Asked for when the assistant is opened. */
+export async function myChatsAction(): Promise<{ chats: ChatSummary[] } | { error: string }> {
   const { user, supabase, on } = await start();
   if (!on) return { error: OFF };
   after(warmUpAssistant);
   try {
-    const turns = (await myTurns(supabase, user.id, CHAT_LENGTH)).map(toTurn);
-    return { turns, outsideAi: usesOutsideAi(), firstName: user.full_name.split(" ")[0] ?? "", lead: user.role !== "staff" };
+    return { chats: await myChats(supabase, user.id) };
   } catch (error) {
-    logError(error, { where: "assistant: load chat" });
-    return { error: "Your chat couldn't be loaded. Please try again." };
+    logError(error, { where: "assistant: list chats" });
+    return { error: "Your chats couldn't be loaded. Please try again." };
+  }
+}
+
+export async function openChatAction(chat: string): Promise<{ turns: ChatTurn[] } | { error: string }> {
+  const id = chatIdSchema.safeParse(chat);
+  if (!id.success) return { error: "That chat doesn't exist." };
+  const { user, supabase, on } = await start();
+  if (!on) return { error: OFF };
+  try {
+    return { turns: (await myTurns(supabase, user.id, id.data, CHAT_LENGTH)).map(toTurn) };
+  } catch (error) {
+    logError(error, { where: "assistant: open chat" });
+    return { error: "This chat couldn't be loaded. Please try again." };
   }
 }
 
@@ -165,12 +172,14 @@ export async function undoAssistantAction(turnId: string): Promise<{ turn: ChatT
   }
 }
 
-/** "Clear chat": gone from the panel. The Admin's log keeps it. */
-export async function clearChatAction(): Promise<{ ok: true } | { error: string }> {
+/** "Remove" on a chat: gone from the person's list. The Admin's log keeps it. */
+export async function removeChatAction(chat: string): Promise<{ ok: true } | { error: string }> {
+  const id = chatIdSchema.safeParse(chat);
+  if (!id.success) return { error: "That chat doesn't exist." };
   const { user, supabase } = await start();
   const now = new Date().toISOString();
-  const cancel = await supabase.from("assistant_turns").update({ outcome: "cancelled", decided_at: now }).eq("user_id", user.id).eq("outcome", "proposed");
-  const clear = await supabase.from("assistant_turns").update({ cleared_at: now }).eq("user_id", user.id).is("cleared_at", null);
+  const cancel = await inChat(supabase.from("assistant_turns").update({ outcome: "cancelled", decided_at: now }).eq("user_id", user.id).eq("outcome", "proposed"), id.data);
+  const clear = await inChat(supabase.from("assistant_turns").update({ cleared_at: now }).eq("user_id", user.id).is("cleared_at", null), id.data);
   const error = cancel.error ?? clear.error;
   return error ? { error: friendlyError(error) } : { ok: true };
 }

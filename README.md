@@ -232,7 +232,7 @@ The bell shows what is new for you: work assigned, deadlines 14, 7 and 1 days aw
 
 ### The assistant
 
-"Ask the assistant" opens a panel on every page. It finds and assigns work, creates a task, reminds a colleague, and explains how the app works. **It uses no outside AI service until you add a key for Claude (below).**
+The round face at the bottom right of every page opens a small chat. It greets each person by name. It finds and assigns work, creates a task, reminds a colleague, and explains how the app works; with Claude it also helps with anything else (a message, a translation, a word you don't know). **Each person has their own chats** and can start new ones, go back to old ones, or remove them from their list ("Your chats"). The Admin can read all chats in the log; the chat says so under the box where you type. **It uses no outside AI service until you add a key for Claude (below).**
 
 - **It can do only what you can do.** It runs as the logged-in person through the same functions and database rules as the screens. Staff can't assign other people's work through it either.
 - **Nothing changes without Confirm.** Every change is shown on a card first. Typing "yes" is not enough. Afterwards there is an Undo button.

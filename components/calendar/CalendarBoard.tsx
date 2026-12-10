@@ -218,7 +218,7 @@ export function CalendarBoard({
       {view === "list" ? <div className="px-4 pb-3">{legend}</div> : null}
       {/* scrolls without a visible scroll bar; a soft fade at the bottom shows there's more */}
       <div className="relative min-h-0 flex-1">
-        <div ref={listRef} role="tabpanel" className="h-full space-y-4 overflow-y-auto px-4 pb-5 [scrollbar-width:none] xl:pb-10 [&::-webkit-scrollbar]:hidden">
+        <div ref={listRef} role="tabpanel" className="h-full space-y-4 overflow-y-auto px-4 pb-5 [scrollbar-width:none] xl:pb-20 [&::-webkit-scrollbar]:hidden">
           {nothingAtAll ? (
             <div className="flex flex-col items-center rounded-[14px] border border-dashed border-line-strong px-6 py-10 text-center">
               <span aria-hidden className="mb-2.5 flex size-10 items-center justify-center rounded-full bg-soft text-muted">

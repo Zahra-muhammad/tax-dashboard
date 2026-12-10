@@ -15,11 +15,16 @@ const lastTurn = (page: Page) => panel(page).getByTestId("assistant-turn").last(
 async function open(page: Page) {
   await page.getByTestId("assistant-open").click();
   await expect(panel(page)).toBeVisible();
-  await expect(panel(page).getByText("Loading your chat…")).toHaveCount(0, { timeout: 30_000 });
+}
+/** Opens one of the person's chats from the list. */
+async function openChat(page: Page, title: string) {
+  await panel(page).getByRole("button", { name: "Your chats" }).click();
+  await panel(page).getByTestId("assistant-chats").getByText(title).first().click();
+  await expect(panel(page).getByTestId("assistant-turn").first()).toBeVisible({ timeout: 30_000 });
 }
 /** Types a sentence and waits for its answer. */
 async function ask(page: Page, text: string) {
-  await panel(page).getByLabel("Ask the assistant").fill(text);
+  await panel(page).getByLabel("Your message").fill(text);
   await panel(page).getByRole("button", { name: "Send", exact: true }).click();
   await expect(lastTurn(page)).toContainText(text, { timeout: 30_000 });
   await expect(panel(page).getByText("One moment…")).toHaveCount(0, { timeout: 30_000 });
@@ -57,10 +62,11 @@ test("the Head assigns work by typing: it asks what is missing, changes nothing 
   await expect(lastTurn(page).getByRole("status")).toBeVisible({ timeout: 30_000 });
   expect(await owners()).toEqual([1, 2].map(() => ({ assignee_id: daniel, due_on: "2030-02-15" })));
 
-  // the task's History says who did it, and how; the panel stays open on the next page
+  // the task's History says who did it, and how
   await page.goto(`/tasks/${ids[0]}`);
   await expect(page.getByText(/via the assistant/).first()).toBeVisible();
-  await open(page); // a new page load starts closed; the chat is still there
+  await open(page); // a new page load starts with the greeting; the chat is in the list
+  await openChat(page, `Assign work for ${client.name.replace("[TEST] ", "").split(" ")[0]}`);
   await lastTurn(page).getByRole("button", { name: "Undo" }).click();
   await expect(lastTurn(page).getByRole("status")).toContainText("Undone: 2 tasks are back as before.", { timeout: 30_000 });
   expect(await owners()).toEqual([1, 2].map(() => ({ assignee_id: priya, due_on: null })));
@@ -72,7 +78,7 @@ test("the Head assigns work by typing: it asks what is missing, changes nothing 
   expect((await owners()).map((t) => t.assignee_id)).toEqual([priya, priya]);
 });
 
-test("Staff: no assigning, answers with their source, “I don't know”, “I didn't understand”, and Clear chat", async ({ page }) => {
+test("Staff: no assigning, answers with their source, “I don't know”, “I didn't understand”, and removing a chat", async ({ page }) => {
   test.setTimeout(120_000);
   await logIn(page, "staff1");
   await open(page);
@@ -103,8 +109,17 @@ test("Staff: no assigning, answers with their source, “I don't know”, “I d
   await ask(page, "Help with this page");
   await expect(lastTurn(page).getByTestId("assistant-source")).toContainText("Guide: Calendar");
 
-  await panel(page).getByRole("button", { name: "Clear chat" }).click();
-  await expect(panel(page).getByTestId("assistant-turn")).toHaveCount(0);
+  // gone from the person's own list, after asking once
+  const first = "Assign registration work to Daniel";
+  await panel(page).getByRole("button", { name: "Your chats" }).click();
+  const all = panel(page).getByTestId("assistant-chats").getByRole("listitem");
+  const mine = all.first(); // the latest
+  await expect(mine).toContainText(first);
+  await expect(panel(page).getByText("Loading your chats…")).toHaveCount(0);
+  const before = await all.filter({ hasText: first }).count();
+  await mine.getByRole("button", { name: `Remove “${first}”` }).click();
+  await mine.getByRole("button", { name: "Remove?" }).click();
+  await expect(all.filter({ hasText: first })).toHaveCount(before - 1, { timeout: 30_000 });
 
   await page.goto("/settings/assistant");
   await expect(page.getByTestId("no-access")).toBeVisible();
@@ -118,6 +133,45 @@ test("Staff: no assigning, answers with their source, “I don't know”, “I d
   await expect(row).toContainText("Didn’t understand");
 });
 
+test("it greets you by name; each chat is separate, and only your own are listed", async ({ page }) => {
+  test.setTimeout(120_000);
+  const mark = Date.now();
+  await logIn(page, "staff1");
+  await open(page);
+  await expect(panel(page)).toContainText("Hi Priya!");
+  await expect(panel(page)).toContainText("This is your personal assistant.");
+
+  await ask(page, `how do I add a client? ${mark}`);
+  await panel(page).getByRole("button", { name: "Back to the start" }).click();
+  await expect(panel(page)).toContainText("Hi Priya!");
+  await expect(panel(page).getByTestId("assistant-turn")).toHaveCount(0);
+  await ask(page, `how do I raise an invoice? ${mark}`);
+  await expect(panel(page).getByTestId("assistant-turn")).toHaveCount(1); // a chat of its own
+
+  // after a new page load both are there; the first one opens with its own question only
+  await page.reload();
+  await open(page);
+  await openChat(page, `How do I add a client? ${mark}`);
+  await expect(panel(page).getByTestId("assistant-turn")).toHaveCount(1);
+  await ask(page, "and how do I add a contact?");
+  await expect(panel(page).getByTestId("assistant-turn")).toHaveCount(2);
+
+  // closing and opening keeps the chat as it was
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toBeHidden();
+  await page.getByTestId("assistant-open").click();
+  await expect(panel(page).getByTestId("assistant-turn")).toHaveCount(2);
+
+  // somebody else: their own name, and none of these chats
+  await page.context().clearCookies();
+  await logIn(page, "admin");
+  await open(page);
+  await expect(panel(page)).toContainText(/Hi (?!Priya)\w+!/);
+  await panel(page).getByRole("button", { name: "Your chats" }).click();
+  await expect(panel(page).getByText("Loading your chats…")).toHaveCount(0, { timeout: 30_000 });
+  await expect(panel(page).getByText(String(mark))).toHaveCount(0);
+});
+
 test("the Admin can switch the assistant off for everyone", async ({ page }) => {
   const set = async (value: boolean) => {
     const { error } = await testAdmin().from("settings").update({ value }).eq("key", "assistant_enabled");
@@ -127,7 +181,7 @@ test("the Admin can switch the assistant off for everyone", async ({ page }) => 
   await expect(page.getByTestId("assistant-open")).toBeVisible();
   try {
     await page.goto("/settings/general");
-    const setting = page.getByRole("listitem").filter({ hasText: "The help panel on every page." });
+    const setting = page.getByRole("listitem").filter({ hasText: "The round face at the bottom right of every page" });
     await setting.getByRole("combobox").selectOption({ label: "No" });
     await setting.getByRole("button", { name: "Save" }).click();
     await expect(setting.getByText("Saved")).toBeVisible({ timeout: 30_000 });
@@ -139,13 +193,14 @@ test("the Admin can switch the assistant off for everyone", async ({ page }) => 
   }
 });
 
-test("@phone the assistant opens from the top bar and fits the screen", async ({ page }) => {
+test("@phone the assistant opens from its face in the corner and fits the screen", async ({ page }) => {
   await logIn(page, "staff1");
   await page.getByRole("button", { name: "Ask the assistant" }).click();
   await expect(panel(page)).toBeVisible();
   const box = await panel(page).boundingBox();
   expect(box && box.x >= 0 && box.x + box.width <= (page.viewportSize()?.width ?? 0)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  expect(box && box.y >= 0).toBe(true);
   await panel(page).getByRole("button", { name: "Close the assistant" }).click();
-  await expect(panel(page)).toHaveCount(0);
+  await expect(panel(page)).toBeHidden();
 });
