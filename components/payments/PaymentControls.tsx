@@ -36,7 +36,18 @@ export function RaiseInvoice({ id, defaultSupply, today, issueDays, blockers }: 
         >
           <Input id="supply" type="date" value={supply} max={today} onChange={(e) => setSupply(e.target.value)} className="w-44" />
         </Field>
-        <Button type="button" disabled={pending || blockers.length > 0} onClick={() => start(async () => { setMsg(await raiseInvoiceAction(id, supply)); router.refresh(); })}>
+        <Button type="button" disabled={pending || blockers.length > 0} onClick={() =>
+            start(async () => {
+              const res = await raiseInvoiceAction(id, supply);
+              // once raised, this box goes away with the reload: the page shows the message (?raised=)
+              if (res.ok) router.replace(`/payments/${id}?raised=${res.emailFailed ? "no_email" : "1"}`, { scroll: false });
+              else {
+                setMsg(res);
+                router.refresh();
+              }
+            })
+          }
+        >
           {pending ? "Raising…" : "Raise invoice"}
         </Button>
       </div>

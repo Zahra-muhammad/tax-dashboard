@@ -24,6 +24,7 @@ import type { FileKind, ParsedFile, Workspace } from '@/lib/calculator/engine/ty
 import { applyParsedFiles, emptyWorkspace, evaluate, glFromFiles } from '@/lib/calculator/engine/workspace';
 import { fieldsFromRecord, prefillWorkspace, type CalcType, type ClientRecordPrefill } from '@/lib/calculator/prefill';
 import { periodEndFor } from '@/lib/calculator/recompute';
+import { CALC_KINDS, flagsFor, stepOf, type CalcKind } from '@/lib/calculator/kinds';
 import { openItems } from '@/lib/calculator/result';
 import { calculatorSettings } from '@/lib/calculator/rules';
 import type { IsoDate } from '@/lib/tax-rules/dates';
@@ -42,22 +43,11 @@ import { SaveToClient } from './SaveToClient';
 import { SettingsView } from './SettingsView';
 import { Upload } from './Upload';
 import { Vat } from './Vat';
+import { VatReturnDetails } from './VatReturnDetails';
 import { STATUS_LABEL, VersionsPanel, type VersionRow } from './VersionsPanel';
 import './calculator.css';
 import './calculator-app.css';
 
-const NAV: [string, string][] = [
-  ['upload', 'Upload'],
-  ['profile', 'Profile'],
-  ['numbers', 'Numbers'],
-  ['accounts', 'Accounts'],
-  ['ledger', 'Ledger'],
-  ['computation', 'Computation'],
-  ['vat', 'VAT'],
-  ['flags', 'Flags'],
-  ['deadlines', 'Deadlines'],
-  ['settings', 'Settings'],
-];
 
 /** "7 profile answers, 2 account lines and 4 flags" */
 function listText(parts: [number, string, string][]): string {
@@ -130,6 +120,8 @@ export interface CalculatorAppProps {
   current?: (CurrentVersion & { workspace: Workspace; documentIds: string[] }) | null;
   versions?: VersionRow[];
   documents?: { id: string; fileName: string }[];
+  /** The quick calculator: corporate tax or VAT (a task's own type wins). */
+  kind?: CalcKind;
 }
 
 /**
@@ -140,7 +132,9 @@ export interface CalculatorAppProps {
  */
 export function CalculatorApp(props: CalculatorAppProps) {
   const router = useRouter();
-  const type: CalcType = props.task?.type ?? 'ct';
+  const type: CalcType = props.task?.type ?? props.kind ?? 'ct';
+  const info = CALC_KINDS[type];
+  const nav = info.sections;
   const inTask = props.mode === 'task' && !!props.task;
 
   const initial = useMemo<Workspace>(() => {
@@ -187,8 +181,10 @@ export function CalculatorApp(props: CalculatorAppProps) {
   // settings are a dependency: a new period's rules change the result
   const ev = useMemo(() => evaluate(ws, gl), [ws, gl, settings]); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = useMemo(() => (inTask ? JSON.stringify(ws) !== saved : false), [inTask, ws, saved]);
-  const open = useMemo(() => openItems(ws, ev), [ws, ev]);
-  const hasData = ws.tbLines.length > 0 || ws.headline.pbt.value !== undefined || ev.vat.hasData;
+  const open = useMemo(() => openItems(ws, ev, type), [ws, ev, type]);
+  // what this calculator works from: the accounts (CT) or the sales and purchase registers (VAT)
+  const hasData = type === 'vat' ? ev.vat.hasData : ws.tbLines.length > 0 || ws.headline.pbt.value !== undefined;
+  const flags = useMemo(() => flagsFor(type, ev.flags), [type, ev.flags]);
   const notFinal = hasData && open.profile + open.lines + open.flags > 0;
   const fromRecord = useMemo(() => fieldsFromRecord(ws, props.record ?? null, type), [ws, props.record, type]);
 
@@ -205,12 +201,12 @@ export function CalculatorApp(props: CalculatorAppProps) {
         const header = headerRef.current;
         const line = (header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : 0) + 24;
         let best: { id: string; top: number } | undefined;
-        for (const [id] of NAV) {
+        for (const [id] of nav) {
           const top = document.getElementById(id)?.getBoundingClientRect().top;
           if (top === undefined || top > line) continue;
           if (!best || top > best.top + 1) best = { id, top };
         }
-        setActive(best?.id ?? NAV[0]![0]);
+        setActive(best?.id ?? nav[0]![0]);
       });
     };
     onScroll();
@@ -222,7 +218,7 @@ export function CalculatorApp(props: CalculatorAppProps) {
       document.removeEventListener('scroll', onScroll, { capture: true });
       window.removeEventListener('resize', onScroll);
     };
-  }, []);
+  }, [nav]);
 
   // Toasts disappear after a few seconds.
   useEffect(() => {
@@ -409,7 +405,7 @@ export function CalculatorApp(props: CalculatorAppProps) {
   /** Exports need something to export: a trial balance, a profit figure or VAT registers. */
   const nothingToExport = () => {
     if (hasData) return false;
-    setToast('Nothing to export yet. Upload a trial balance, financial statements or VAT registers first.');
+    setToast(type === 'vat' ? 'Nothing to export yet. Upload the sales and purchase registers first.' : 'Nothing to export yet. Upload a trial balance or financial statements first.');
     return true;
   };
 
@@ -442,17 +438,18 @@ export function CalculatorApp(props: CalculatorAppProps) {
     });
 
   const status = inTask ? (current ? `version ${current.version} · ${STATUS_LABEL[current.status].toLowerCase()}` : 'not saved yet') : 'quick check, not saved';
-  const badge = inTask ? (type === 'vat' ? 'VAT' : 'CT') : 'CT';
-  const title = inTask ? (type === 'vat' ? 'VAT return calculator' : 'Corporate tax calculator') : 'Quick calculator';
+  const badge = info.badge;
+  const title = info.title;
 
   return (
-    <div className="calc">
+    <div className="calc" data-kind={type}>
       <header className="app-header" ref={headerRef}>
         <Header
           ws={ws}
           ev={ev}
           dirty={dirty}
           badge={badge}
+          kind={type}
           title={title}
           status={status}
           onSave={inTask ? (!locked ? save : undefined) : () => setSaveOpen(true)}
@@ -464,7 +461,7 @@ export function CalculatorApp(props: CalculatorAppProps) {
         />
         <nav className="nav" aria-label="Calculator sections">
           <div className="nav-inner">
-            {NAV.map(([id, label]) => {
+            {nav.map(([id, label]) => {
               const count = id === 'profile' ? open.profile : id === 'flags' ? open.flags : 0;
               const what = id === 'profile' ? 'unanswered' : 'open HIGH and MEDIUM flags';
               return (
@@ -528,28 +525,39 @@ export function CalculatorApp(props: CalculatorAppProps) {
             onCurrency={changeCurrency}
             storage={inTask ? 'client' : 'none'}
             stored={props.documents}
+            kind={type}
           />
-          <Profile ws={ws} ev={ev} update={update} fromRecord={fromRecord} />
-          <Headline ws={ws} ev={ev} update={update} onReset={(k) => setWs((w) => applyParsedFiles({ ...w, headline: { ...w.headline, [k]: {} } }, files, 'merge'))} />
-          <Accounts ws={ws} ev={ev} update={update} />
-          <div className="pair">
-            <GlSuggestions ws={ws} suggestions={ev.glSuggestions} hasGl={gl.length > 0} glCount={gl.length} update={update} />
-            <Deadlines ws={ws} ev={ev} update={update} />
-          </div>
-          <Computation ev={ev} />
-          <Vat ws={ws} ev={ev} update={update} />
-          <Flags flags={ev.flags} resolved={ws.resolved} onResolve={resolveFlag} />
+          {type === 'vat' ? (
+            <>
+              <VatReturnDetails ws={ws} update={update} fromTask={props.task?.periodEnd ?? null} files={files} />
+              <Vat ws={ws} ev={ev} update={update} step={stepOf('vat', 'vat')} title="VAT return" />
+              <Flags flags={flags} resolved={ws.resolved} onResolve={resolveFlag} step={stepOf('vat', 'flags')} title="Checks" />
+            </>
+          ) : (
+            <>
+              <Profile ws={ws} ev={ev} update={update} fromRecord={fromRecord} />
+              <Headline ws={ws} ev={ev} update={update} onReset={(k) => setWs((w) => applyParsedFiles({ ...w, headline: { ...w.headline, [k]: {} } }, files, 'merge'))} />
+              <Accounts ws={ws} ev={ev} update={update} />
+              <div className="pair">
+                <GlSuggestions ws={ws} suggestions={ev.glSuggestions} hasGl={gl.length > 0} glCount={gl.length} update={update} />
+                <Deadlines ws={ws} ev={ev} update={update} step={stepOf('ct', 'deadlines')} />
+              </div>
+              <Computation ev={ev} />
+              <Flags flags={flags} resolved={ws.resolved} onResolve={resolveFlag} step={stepOf('ct', 'flags')} />
+            </>
+          )}
         </fieldset>
-        <SettingsView settings={settings} />
+        <SettingsView settings={settings} kind={type} step={stepOf(type, 'settings')} />
         <p className="footer-note">
           {inTask
             ? 'Files are read in this browser and kept with the client’s documents (private storage). Each save is a version; an approved version is read-only.'
-            : 'Quick check: files are read in this browser only, and nothing is kept until you use “Save to a client”: it then goes on the client’s CT or VAT return, with the files, and shows in their profile.'}
+            : `Quick check: files are read in this browser only, and nothing is kept until you use “Save to a client”: it then goes on the client’s ${type === 'vat' ? 'VAT' : 'corporate tax'} return, with the files, and shows in their profile.`}
         </p>
       </div>
       {showVersions && <VersionsPanel versions={props.versions ?? []} onClose={() => setShowVersions(false)} />}
       {saveOpen && (
         <SaveToClient
+          kind={type}
           onClose={() => {
             setSaveOpen(false);
             setSaveError(null);

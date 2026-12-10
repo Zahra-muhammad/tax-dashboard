@@ -1,3 +1,4 @@
+import { Reveal } from "@/components/motion/Reveal";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -239,7 +240,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
 
       {/* the activity column sits on the right on a laptop, and below the content on a phone */}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="min-w-0">
+        <Reveal k={tab} className="block min-w-0">
       {tab === "overview" ? (
         <OverviewTab overview={overview} client={client} fye={fye} today={today} members={rowsOf(members).map((m) => ({ id: String(m.id), name: String(m.legal_name) }))} contacts={rowsOf(contacts)} services={services} canArchive={user.role !== "staff"} />
       ) : null}
@@ -249,7 +250,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
       {tab === "communication" ? <CommunicationTab clientId={id} /> : null}
       {tab === "fees" ? <FeesTab clientId={id} /> : null}
       {tab === "history" ? <HistoryTab clientId={id} /> : null}
-        </div>
+        </Reveal>
         <aside className="min-w-0">
           <ActivityList items={overview.activity} />
         </aside>

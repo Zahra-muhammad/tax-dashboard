@@ -6,6 +6,7 @@
 import { openQuestions } from "@/lib/calculator/engine/classify";
 import type { Workspace } from "@/lib/calculator/engine/types";
 import type { Evaluation } from "@/lib/calculator/engine/workspace";
+import { flagsFor, type CalcKind } from "./kinds";
 import type { CalculatorSettings } from "./rules";
 
 export interface OpenItems {
@@ -30,17 +31,24 @@ export interface CalculationResult {
   settings: { periodEnd: string; lateFrom: string; rules: { setting: string; ruleKey: string; ruleId: string | null; status: string; value: number | string }[] };
 }
 
-export function openItems(ws: Workspace, ev: Evaluation): OpenItems {
+/**
+ * What still needs a person before the figure is final. The VAT calculator asks no profile
+ * or account-line questions (those are corporate tax), and each calculator counts only its
+ * own checks (lib/calculator/kinds.ts).
+ */
+export function openItems(ws: Workspace, ev: Evaluation, kind: CalcKind = "ct"): OpenItems {
+  const flags = flagsFor(kind, ev.flags).filter((f) => (f.level === "HIGH" || f.level === "MEDIUM") && !ws.resolved[f.key]).length;
+  if (kind === "vat") return { profile: 0, lines: 0, flags };
   const ctData = ws.tbLines.length > 0 || ws.headline.pbt.value !== undefined;
   const open = (category: Parameters<typeof openQuestions>[0], key: string, evidence?: string, rp?: string) => openQuestions(category, ws.answers[key], evidence, rp).length > 0;
   const lines = ev.classified.filter((l) => open(l.category, l.key, l.evidence, l.relatedParty) || ev.subLines.some((s) => s.parentKey === l.key && open(s.category, s.key))).length;
-  const flags = ev.flags.filter((f) => (f.level === "HIGH" || f.level === "MEDIUM") && !ws.resolved[f.key]).length;
   return { profile: ctData ? ev.fieldSummary.need : 0, lines, flags };
 }
 
-export function calculationResult(ws: Workspace, ev: Evaluation, settings: CalculatorSettings): CalculationResult {
+export function calculationResult(ws: Workspace, ev: Evaluation, settings: CalculatorSettings, kind: CalcKind = "ct"): CalculationResult {
   const hasCt = ws.tbLines.length > 0 || ws.headline.pbt.value !== undefined;
-  const open = openItems(ws, ev);
+  const open = openItems(ws, ev, kind);
+  const shown = flagsFor(kind, ev.flags);
   const r = ev.result;
   const v = ev.vat;
   return {
@@ -59,9 +67,9 @@ export function calculationResult(ws: Workspace, ev: Evaluation, settings: Calcu
     open,
     final: open.profile + open.lines + open.flags === 0,
     flags: {
-      high: ev.flags.filter((f) => f.level === "HIGH").length,
-      medium: ev.flags.filter((f) => f.level === "MEDIUM").length,
-      resolved: Object.keys(ws.resolved).length,
+      high: shown.filter((f) => f.level === "HIGH").length,
+      medium: shown.filter((f) => f.level === "MEDIUM").length,
+      resolved: shown.filter((f) => ws.resolved[f.key]).length,
     },
     settings: {
       periodEnd: settings.periodEnd,

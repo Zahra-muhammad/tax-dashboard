@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { SETTINGS } from '@/lib/calculator/engine/settings';
 import type { Evaluation } from '@/lib/calculator/engine/workspace';
 import { aed, num, pct } from '@/lib/calculator/engine/util';
+import { CountUp } from '@/components/motion/CountUp';
 import { Pill, RuleChip, Section } from './ui';
 
 /** kind: "step", "step strong", "detail" or "total". */
@@ -21,7 +22,8 @@ function Row(props: { step?: string; desc: ReactNode; meta?: ReactNode; rule?: s
         {props.rule ? <RuleChip rule={props.rule} /> : null}
       </span>
       <span className="amt" role="cell">
-        {props.amount ?? ''}
+        {/* FinApt: the totals count up to their new value */}
+        {props.amount && /\b(total|strong)\b/.test(props.kind ?? '') ? <CountUp text={props.amount} /> : (props.amount ?? '')}
       </span>
     </div>
   );

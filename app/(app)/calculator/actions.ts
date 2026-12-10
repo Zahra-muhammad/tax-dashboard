@@ -64,7 +64,7 @@ async function recomputeSaved(calcId: string): Promise<{ calc: NonNullable<Await
   const calc = await loadCalculation(supabase, calcId);
   if (!calc) return { error: "Calculation not found." };
   const rules = await loadCalculatorRules(supabase);
-  return { calc, done: recompute(calc.workspace, rules, periodEndFor(calc.workspace, calc.periodEnd, dubaiToday())) };
+  return { calc, done: recompute(calc.workspace, rules, periodEndFor(calc.workspace, calc.periodEnd, dubaiToday()), calc.type) };
 }
 
 /** Save: a new version of the task's calculation. Refused while any change has no reason. */
@@ -85,7 +85,7 @@ export async function saveCalculationAction(input: { taskId: string; workspace: 
   const workspace = ws.data as unknown as Workspace;
   let done: Recomputed;
   try {
-    done = recompute(workspace, await loadCalculatorRules(supabase), periodEndFor(workspace, task.period_end, dubaiToday()));
+    done = recompute(workspace, await loadCalculatorRules(supabase), periodEndFor(workspace, task.period_end, dubaiToday()), type);
   } catch (error) {
     logError(error, { where: "calculator save: recompute" });
     return { ok: false, error: "The calculation couldn't be worked out. Check the uploaded files and try again." };

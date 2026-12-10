@@ -95,8 +95,8 @@ test("one client profile: a task sits inside it, every service shows its status,
   await expect(page.getByText("Returns with no calculation yet")).toBeVisible({ timeout: 30_000 });
 
   // the quick calculator: a check, then "Save to a client"
-  await page.goto("/calculator");
-  await expect(page.getByRole("heading", { name: "Quick calculator" })).toBeVisible({ timeout: 60_000 });
+  await page.goto("/calculator/ct");
+  await expect(page.getByRole("heading", { name: "Corporate tax calculator" })).toBeVisible({ timeout: 60_000 });
   await page.setInputFiles("[data-testid=file-input]", [AL_NOOR]);
   await expect(page.getByTestId("tax-figure")).toHaveText("AED 44,010", { timeout: 30_000 });
   await page.getByRole("button", { name: "Save to a client" }).click();

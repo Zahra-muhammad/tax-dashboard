@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { CreditNoteForm, NoChargeForm, PaymentForm, RaiseInvoice } from "@/components/payments/PaymentControls";
 import { Card, CardHeader, EmptyState, Pill } from "@/components/ui/basics";
+import { FormMessage } from "@/components/ui/form";
 import { getCurrentUser } from "@/lib/auth/session";
 import { loadInvoice } from "@/lib/data/invoices";
 import { loadTaxRules } from "@/lib/data/rules";
@@ -18,8 +19,9 @@ import { intValue, ruleInForce } from "@/lib/tax-rules/rules";
 
 export const metadata: Metadata = { title: "Invoice" };
 
-export default async function InvoicePage({ params }: PageProps<"/payments/[id]">) {
+export default async function InvoicePage({ params, searchParams }: PageProps<"/payments/[id]">) {
   const { id } = await params;
+  const { raised } = await searchParams;
   if (!z.uuid().safeParse(id).success) notFound();
   const user = await getCurrentUser();
   const supabase = await createClient();
@@ -57,6 +59,16 @@ export default async function InvoicePage({ params }: PageProps<"/payments/[id]"
           {inv.no_charge_reason ? <Pill>{inv.no_charge_reason}</Pill> : null}
           {issued ? <a href={`/api/invoices/${id}/pdf`} target="_blank" rel="noreferrer" className="text-[13px] underline">Tax invoice PDF</a> : null}
         </div>
+        {/* just raised (RaiseInvoice sends ?raised=1, or no_email when its email couldn't be prepared) */}
+        {issued && (raised === "1" || raised === "no_email") ? (
+          <div className="mt-3">
+            <FormMessage tone="success">
+              {raised === "1"
+                ? `Invoice ${inv.invoice_no} raised. The email with the PDF is in the outbox.`
+                : `Invoice ${inv.invoice_no} raised, but the email couldn't be prepared. Send the PDF by hand.`}
+            </FormMessage>
+          </div>
+        ) : null}
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr]">

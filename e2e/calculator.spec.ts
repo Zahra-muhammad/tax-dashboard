@@ -1,6 +1,7 @@
 /**
  * Phase 8: the calculator from calculator/ inside the app, through the real screens.
- * 1. The "must stay the same" results, uploaded on the quick calculator (/calculator).
+ * 1. The "must stay the same" results, uploaded on the quick calculators: corporate tax
+ *    (/calculator/ct) and VAT (/calculator/vat), two different calculators since 10 Dec 2026.
  * 2. The calculator opened from a CT return task: "from client record", a reason for every
  *    change, versions, send back with a comment, approval by the reviewer, the figures back on
  *    the task, "Mark filed" only after approval, and "Save to client record".
@@ -23,9 +24,12 @@ const HARBOUR = ["Harbourline_FY2025_Company_Records.xlsx", "Harbourline_Auditor
 
 const taxFigure = (page: Page) => page.getByTestId("tax-figure");
 
-async function quickCalculator(page: Page) {
-  await page.goto("/calculator");
-  await expect(page.getByRole("heading", { name: "Quick calculator" })).toBeVisible();
+const HEADING = { ct: "Corporate tax calculator", vat: "VAT return calculator" } as const;
+
+async function quickCalculator(page: Page, kind: "ct" | "vat" = "ct") {
+  await page.goto(`/calculator/${kind}`);
+  // the dev server compiles the page on its first visit
+  await expect(page.getByRole("heading", { name: HEADING[kind] })).toBeVisible({ timeout: 60_000 });
 }
 
 async function upload(page: Page, files: string[]) {
@@ -55,11 +59,12 @@ test.describe("the results stay the same after the move (quick calculator)", () 
     await expect(taxFigure(page)).toHaveText("AED 46,260");
   });
 
-  test("Desert Star test pack: CT AED 17,550, VAT payable AED 44,500; SBR elected with both questions answered: AED 0; the client name is never filled in by itself", async ({ page }) => {
+  test("Desert Star test pack: CT AED 17,550; SBR elected with both questions answered: AED 0; the client name is never filled in by itself", async ({ page }) => {
     await quickCalculator(page);
     await upload(page, [join(FIX, "UAE_Corporate_Tax_Test_Pack_2025.xlsx")]);
     await expect(taxFigure(page)).toHaveText("AED 17,550", { timeout: 20_000 });
-    await expect(page.locator("#vat .stat.main .stat-value")).toHaveText("AED 44,500.00");
+    // the corporate tax calculator shows corporate tax only: no VAT return section
+    await expect(page.locator("#vat")).toHaveCount(0);
     // safety rule: a name from the file is only offered
     await expect(page.locator('#profile input[placeholder="Type the client name"]')).toHaveValue("");
     await page.getByRole("button", { name: /Use “Desert Star Office Supplies LLC” from the file/ }).click();
@@ -73,14 +78,40 @@ test.describe("the results stay the same after the move (quick calculator)", () 
     await expect(taxFigure(page)).toHaveText("AED 0");
   });
 
+  test("the same test pack in the VAT calculator: VAT payable AED 44,500; its own sections, no corporate tax", async ({ page }) => {
+    await quickCalculator(page, "vat");
+    await upload(page, [join(FIX, "UAE_Corporate_Tax_Test_Pack_2025.xlsx")]);
+    await expect(taxFigure(page)).toHaveText("AED 44,500.00", { timeout: 20_000 });
+    await expect(page.getByText("VAT payable", { exact: true })).toBeVisible();
+    await expect(page.locator("#vat .stat.main .stat-value")).toHaveText("AED 44,500.00");
+    // its own sections: the period instead of the company profile, and no corporate tax computation
+    for (const id of ["#upload", "#return-details", "#vat", "#flags", "#settings"]) await expect(page.locator(id)).toHaveCount(1);
+    for (const id of ["#profile", "#accounts", "#computation", "#deadlines"]) await expect(page.locator(id)).toHaveCount(0);
+    // the same safety rule: the name from the file is only offered
+    const name = page.locator('#return-details input[placeholder="Type the client name"]');
+    await expect(name).toHaveValue("");
+    await page.getByRole("button", { name: /Use “Desert Star Office Supplies LLC” from the file/ }).click();
+    await expect(name).toHaveValue("Desert Star Office Supplies LLC");
+    // only the VAT settings
+    await expect(page.locator('#settings tr[data-setting="rate"]')).toHaveCount(0);
+    await expect(page.locator("#settings")).toContainText("vat.rate.standard");
+    // and a way to the other calculator
+    await page.getByRole("link", { name: "Switch to the corporate tax calculator" }).click();
+    await expect(page.getByRole("heading", { name: HEADING.ct })).toBeVisible({ timeout: 60_000 });
+  });
+
   test("VAT pack Q3 2026: payable AED 6,500 (output 40,000, input 33,500, blocked 6,500, held 400)", async ({ page }) => {
-    await quickCalculator(page);
+    await quickCalculator(page, "vat");
     await upload(page, [join(FIX, "VAT_Test_Pack_Q3_2026.xlsx")]);
     await expect(taxFigure(page)).toContainText("6,500.00", { timeout: 20_000 });
     const vat = page.locator("#vat");
     await expect(vat.locator(".stat", { hasText: "Output VAT (Box 8)" }).locator(".stat-value")).toHaveText("40,000.00");
     await expect(vat.locator(".stat", { hasText: "Input VAT recoverable (Box 11)" }).locator(".stat-value")).toHaveText("33,500.00");
     await expect(vat.locator(".stat", { hasText: "Input VAT blocked · held" }).locator(".stat-value")).toHaveText("6,500.00 · 400.00");
+    // the period end in the file is offered; once taken, the VAT rate is the one in force on that day
+    await page.getByRole("button", { name: "Use 30 Sep 2026 from the file" }).click();
+    await expect(page.locator("#settings")).toContainText("for the period ending 30 Sep 2026.");
+    await expect(page.getByRole("button", { name: /^Show all/ })).toHaveCount(0);
   });
 
   test("desert-star folder: SBR applied → CT AED 0, AED 4,140 with SBR off; no conflicts", async ({ page }) => {
@@ -115,8 +146,12 @@ test.describe("the results stay the same after the move (quick calculator)", () 
   });
 
   test("the calculator's own export is refused as an input; the tax figures come from tax rules; Pillar Two is on hold", async ({ page }) => {
-    await quickCalculator(page);
+    // the choice page: two calculators, and Pillar Two on hold
+    await page.goto("/calculator");
+    await expect(page.getByRole("heading", { name: "Calculators" })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId("pillar-two-card")).toContainText("Planned. On hold while Pillar Two is under review.");
+    await page.getByTestId("calculator-ct").click();
+    await expect(page.getByRole("heading", { name: HEADING.ct })).toBeVisible({ timeout: 60_000 });
     await upload(page, [join(FIX, "Test_Al_Noor_Trading_FY2025.xlsx")]);
     await expect(taxFigure(page)).toHaveText("AED 44,010", { timeout: 20_000 });
     const download = page.waitForEvent("download");

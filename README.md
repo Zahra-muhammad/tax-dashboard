@@ -183,6 +183,8 @@ Then an email staff send (a document request, a proposal, an invoice) goes out s
 
 Supabase's own password-reset emails to staff are sent by Supabase, not through the Outbox.
 
+> **Vercel region: keep the app next to the database.** Every page reads the database several times, one read after another. `vercel.json` sets `"regions": ["bom1"]` (Mumbai) because the test Supabase project is in `ap-south-1` (Mumbai). Vercel's default is Washington (`iad1`): there each read crosses the world and back (about 220 ms), and pages took 1.5 to 2.5 seconds. If the live Supabase project is in another region, change `regions` to the Vercel region nearest to it (for example `fra1` for `eu-central-1`). Check it after a deploy: the `x-vercel-id` response header reads `<edge>::<function region>::…`.
+
 ## 5. Daily jobs
 
 ### The job's own database role (set up once)
@@ -233,7 +235,8 @@ Each job writes one `job_runs` row per day, and every reminder and email has a u
   - "Send for review" → the reviewer approves it, or sends it back with a comment. The reviewer can't be the preparer, and can't approve while a question or a HIGH/MEDIUM flag is open.
   - An approved version is read-only; a change saves a new version, which needs approving again. A CT or VAT return can't be marked Filed until its latest calculation is approved (the approval is the reviewer's sign-off).
   - Its tax figures come from `tax_rules`, in the version in force for the period (penalties: on the day the return would be late). `lib/calculator/engine/settings.ts` is only the fallback the calculator's tests use, and a test checks it equals the seeded rules.
-  - Files added in a task's calculator are kept with the client's documents (private bucket). The quick calculator (`/calculator`) saves nothing.
+  - Two calculators, one engine: corporate tax (`/calculator/ct`: profile, accounts, computation) and VAT (`/calculator/vat`: return period, VAT return, VAT checks); `/calculator` lets you choose. A task's calculator is the one for its return. `lib/calculator/kinds.ts` says what each one shows.
+  - Files added in a task's calculator are kept with the client's documents (private bucket). The quick calculators save nothing until "Save to a client".
   - The client record is changed only when staff click "Save to client record" and tick what to save.
 - **Whole-schema check.** `tests/db/security-sweep.test.ts` fails if any table lacks Row Level Security, an audit trigger or a no-delete trigger, or if anonymous visitors can read a table or call a function.
 - **Errors.** No blank screens: every page has a plain error message. Errors are logged on the server, and sent to Sentry too when `SENTRY_DSN` is set (message, stack and non-personal context only).

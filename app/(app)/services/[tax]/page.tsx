@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { TaskBoard } from "@/components/tasks/TaskBoard";
 import { TaskTable } from "@/components/tasks/TaskTable";
-import { ButtonLink, Card, CardHeader, cx, EmptyState, PageHeader, TaxDot, type TaxKey } from "@/components/ui/basics";
+import { Reveal } from "@/components/motion/Reveal";
+import { SlidingTabs } from "@/components/motion/SlidingTabs";
+import { ButtonLink, Card, CardHeader, EmptyState, PageHeader, TaxDot, type TaxKey } from "@/components/ui/basics";
 import { getCurrentUser } from "@/lib/auth/session";
 import { loadTaxRules } from "@/lib/data/rules";
 import { filterContext, loadTaskRows, unconfirmedRuleKeys } from "@/lib/data/tasks";
@@ -83,24 +84,20 @@ export default async function ServicePage({ params, searchParams }: PageProps<"/
         description={`${tasks.length} ${filter === "open" ? "open " : ""}tasks, grouped by service.`}
         actions={
           <>
-            {info.tax === "CT" || info.tax === "VAT" ? <ButtonLink href="/calculator" variant="secondary">Quick calculator</ButtonLink> : null}
+            {info.tax === "CT" || info.tax === "VAT" ? <ButtonLink href={info.tax === "CT" ? "/calculator/ct" : "/calculator/vat"} variant="secondary">Quick calculator</ButtonLink> : null}
             <ButtonLink href={`/tasks/new?tax=${info.tax}`} variant="primary">New task</ButtonLink>
           </>
         }
       />
-      <div className="mb-4 flex flex-wrap items-center gap-1 text-[13px]">
-        {(["list", "board"] as const).map((v) => (
-          <Link key={v} href={tabHref(v)} aria-current={view === v ? "page" : undefined} className={cx("rounded-[8px] px-2.5 py-1", view === v ? "bg-card font-medium shadow-[0_0_0_1px_var(--color-line)]" : "text-muted hover:text-ink")}>
-            {v === "list" ? "List" : "Tracker view"}
-          </Link>
-        ))}
-        <span className="mx-2 text-faint">|</span>
-        {(["open", "overdue", "due_soon", "done", "all"] as const).map((f) => (
-          <Link key={f} href={tabHref(view, f)} aria-current={filter === f ? "page" : undefined} className={cx("rounded-[8px] px-2.5 py-1", filter === f ? "bg-card font-medium shadow-[0_0_0_1px_var(--color-line)]" : "text-muted hover:text-ink")}>
-            {{ open: "Open", overdue: "Overdue", due_soon: "Due soon", done: "Done", all: "All" }[f]}
-          </Link>
-        ))}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <SlidingTabs label="View" items={(["list", "board"] as const).map((v) => ({ key: v, href: tabHref(v), current: view === v, label: v === "list" ? "List" : "Tracker view" }))} />
+        <SlidingTabs
+          label="Show tasks"
+          items={(["open", "overdue", "due_soon", "done", "all"] as const).map((f) => ({ key: f, href: tabHref(view, f), current: filter === f, label: { open: "Open", overdue: "Overdue", due_soon: "Due soon", done: "Done", all: "All" }[f] }))}
+        />
       </div>
+
+      <Reveal k={`${view}-${filter}`}>
 
       {view === "board" ? (
         <Card className="p-4">
@@ -124,6 +121,7 @@ export default async function ServicePage({ params, searchParams }: PageProps<"/
           ))}
         </div>
       )}
+      </Reveal>
 
       {engagements.data ? (
         <Card className="mt-5">

@@ -1,6 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { EVENT_KIND } from "@/components/calendar/kinds";
+import { CountUp } from "@/components/motion/CountUp";
+import { Reveal } from "@/components/motion/Reveal";
+import { SlidingTabs } from "@/components/motion/SlidingTabs";
 import { Button, ButtonLink, cx, EmptyState, Pill, type PillTone } from "@/components/ui/basics";
 import { FormMessage } from "@/components/ui/form";
 import { Icon, type IconName } from "@/components/ui/icons";
@@ -142,21 +145,18 @@ export function DashboardView({
             Here&apos;s what&apos;s happening {mine ? "with your work" : "across the team"} today.
           </p>
           {role !== "staff" ? (
-            <div className="mt-3 inline-flex rounded-full bg-soft p-0.5 text-[12.5px]" data-testid="scope-toggle">
-              {(
+            <SlidingTabs
+              look="dark"
+              label="Whose work"
+              className="mt-3"
+              barTestId="scope-toggle"
+              items={(
                 [
                   ["everyone", "Everyone"],
                   ["mine", "My work"],
                 ] as const
-              ).map(([k, label]) => {
-                const on = (k === "mine") === mine;
-                return (
-                  <Link key={k} href={`/dashboard?scope=${k}`} aria-current={on ? "page" : undefined} className={cx("rounded-full px-3 py-1 font-medium", on ? "bg-ink text-on-ink" : "text-ink-2 hover:text-ink")}>
-                    {label}
-                  </Link>
-                );
-              })}
-            </div>
+              ).map(([k, label]) => ({ key: k, href: `/dashboard?scope=${k}`, current: (k === "mine") === mine, label }))}
+            />
           ) : null}
         </div>
         <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
@@ -189,6 +189,7 @@ export function DashboardView({
         </div>
       ) : null}
 
+      <Reveal k={mine ? "mine" : "everyone"}>
       {/* four soft grey summary cards with a round icon (two a row on phones, no icon there) */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
         {dashboard.cards.map((c) => (
@@ -198,7 +199,7 @@ export function DashboardView({
             </span>
             <span className="min-w-0">
               <span className="block text-[12.5px] text-muted">{c.label}</span>
-              <span className="mt-0.5 block text-[19px] leading-tight font-bold tracking-tight tabular-nums sm:text-[21px]" data-testid="card-value">{c.value}</span>
+              <span className="mt-0.5 block text-[19px] leading-tight font-bold tracking-tight tabular-nums sm:text-[21px]" data-testid="card-value"><CountUp text={c.value} /></span>
               <span className="mt-0.5 line-clamp-2 block text-[12px] leading-snug text-muted">{c.hint}</span>
             </span>
           </Link>
@@ -365,7 +366,7 @@ export function DashboardView({
               ).map(([label, fils, href, colour]) => (
                 <Link key={label} href={href} className="rounded-[12px] bg-soft px-3 py-3 hover:bg-hover" data-testid={`dash-money-${label.toLowerCase().replace(/ /g, "-")}`}>
                   <p className="text-[13px] text-muted">{label}</p>
-                  <p className={cx("mt-1.5 text-[17px] leading-tight font-bold tabular-nums", colour)} data-testid="money-value">{formatAedAmount(fils)}</p>
+                  <p className={cx("mt-1.5 text-[17px] leading-tight font-bold tabular-nums", colour)} data-testid="money-value"><CountUp text={formatAedAmount(fils)} /></p>
                 </Link>
               ))}
             </div>
@@ -433,6 +434,7 @@ export function DashboardView({
           </Panel>
         </div>
       </div>
+      </Reveal>
     </>
   );
 }

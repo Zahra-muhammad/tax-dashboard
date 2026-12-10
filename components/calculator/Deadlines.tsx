@@ -8,7 +8,7 @@ import { aed, daysBetween, fmtDate, pct, todayIso } from '@/lib/calculator/engin
 import type { Update } from './Profile';
 import { DateInput, Field, NumberInput, Section } from './ui';
 
-export function Deadlines({ ws, ev, update }: { ws: Workspace; ev: Evaluation; update: Update }) {
+export function Deadlines({ ws, ev, update, step }: { ws: Workspace; ev: Evaluation; update: Update; step?: string }) {
   const d = ws.deadlines;
   const r = ev.deadlines;
   const set = (patch: Partial<DeadlineInputs>) => update((w) => ({ ...w, deadlines: { ...w.deadlines, ...patch } }));
@@ -18,7 +18,7 @@ export function Deadlines({ ws, ev, update }: { ws: Workspace; ev: Evaluation; u
   const defaultYear = ws.profile.periodEnd ? Number(ws.profile.periodEnd.slice(0, 4)) : undefined;
 
   return (
-    <Section id="deadlines" step="9" title="Deadlines and penalties" intro="Enter the dates you know. Dates that have not happened yet are estimated to today.">
+    <Section id="deadlines" step={step ?? '9'} title="Deadlines and penalties" intro="Enter the dates you know. Dates that have not happened yet are estimated to today.">
       <div className="grid two">
         <Field label="Who is registering?" hint={!d.registrantType && ws.profile.businessType === 'natural_person' ? 'From the profile: natural person.' : 'Decides the registration deadline.'}>
           {(id) => (

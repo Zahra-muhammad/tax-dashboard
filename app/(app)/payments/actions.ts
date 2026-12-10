@@ -20,6 +20,8 @@ export interface PayState {
   ok?: boolean;
   error?: string;
   message?: string;
+  /** Raising: the invoice was issued but its email couldn't be prepared. */
+  emailFailed?: boolean;
 }
 
 /** Raises the tax invoice (next number), then emails it with the PDF (outbox). */
@@ -49,7 +51,7 @@ export async function raiseInvoiceAction(id: string, dateOfSupply: string | null
     }
   } catch (e) {
     logError(e, { where: "invoice email" });
-    return { ok: true, message: `Invoice ${String(no)} raised, but the email couldn't be prepared. Send the PDF by hand.` };
+    return { ok: true, emailFailed: true, message: `Invoice ${String(no)} raised, but the email couldn't be prepared. Send the PDF by hand.` };
   }
   revalidatePath(`/payments/${invId}`);
   revalidatePath("/payments");

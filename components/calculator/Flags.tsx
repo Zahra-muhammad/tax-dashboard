@@ -23,7 +23,7 @@ function Message({ text }: { text: string }) {
   return <>{text}</>;
 }
 
-export function Flags(props: { flags: Flag[]; resolved: Record<string, Resolution>; onResolve: (key: string, note: string | null) => void }) {
+export function Flags(props: { flags: Flag[]; resolved: Record<string, Resolution>; onResolve: (key: string, note: string | null) => void; step?: string; title?: string }) {
   const [filter, setFilter] = useState<Level | 'ALL'>('ALL');
   const counts = countByLevel(props.flags);
   const openHigh = props.flags.filter((f) => f.level === 'HIGH' && !props.resolved[f.key]).length;
@@ -34,8 +34,8 @@ export function Flags(props: { flags: Flag[]; resolved: Record<string, Resolutio
   return (
     <Section
       id="flags"
-      step="8"
-      title="Red flags"
+      step={props.step ?? '8'}
+      title={props.title ?? 'Red flags'}
       intro="Sorted from most to least serious. Mark a flag resolved with a short note; the note is saved with the client and exported."
       actions={
         <div className="seg" role="group" aria-label="Filter flags by level">

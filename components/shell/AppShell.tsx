@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { signOut } from "@/app/login/actions";
+import { gsap, reducedMotion } from "@/components/motion/gsap";
+import { NavProgress } from "@/components/motion/NavProgress";
 import { cx } from "@/components/ui/basics";
 import { Icon, type IconName } from "@/components/ui/icons";
 import type { NavGroup, NavItem, NavLink, Role, TaxCode } from "@/lib/auth/permissions";
@@ -74,6 +76,14 @@ export function AppShell({ nav, role, userName, roleLabel, demo, preview, childr
   const [servicesChoice, setServicesChoice] = useState<boolean | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const close = () => setMenuOpen(false);
+  // phones: the menu slides in from the left
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const shadeRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!menuOpen || reducedMotion() || !sheetRef.current || !shadeRef.current) return;
+    gsap.fromTo(shadeRef.current, { opacity: 0 }, { opacity: 1, duration: 0.2 });
+    gsap.fromTo(sheetRef.current, { xPercent: -100 }, { xPercent: 0, duration: 0.3, clearProps: "transform" });
+  }, [menuOpen]);
   const pages = useMemo(() => searchPages(nav, role), [nav, role]);
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
@@ -240,6 +250,9 @@ export function AppShell({ nav, role, userName, roleLabel, demo, preview, childr
 
   return (
     <div data-shell className="min-h-screen bg-frame">
+      <Suspense fallback={null}>
+        <NavProgress />
+      </Suspense>
       {preview ??
         (demo ? (
           <div className="sticky top-0 z-40 bg-amber-bg px-4 py-1.5 text-center text-[12px] leading-[18px] font-medium text-amber-fg" data-testid="demo-banner">
@@ -285,7 +298,7 @@ export function AppShell({ nav, role, userName, roleLabel, demo, preview, childr
           >
             {/* laptops: everything inside the panel 10% smaller (user, 9 Dec 2026) */}
             <div className="flex min-h-full flex-col px-4 py-5 sm:px-7 lg:pt-6 lg:pb-8 lg:[zoom:0.9]">
-              <div className="mx-auto w-full max-w-[1320px] flex-1 lg:max-w-[1460px] xl:has-[>[data-fill]]:flex xl:has-[>[data-fill]]:flex-col">{children}</div>
+              <div className="mx-auto w-full max-w-[1320px] flex-1 lg:max-w-[1460px] xl:has-[[data-fill]]:flex xl:has-[[data-fill]]:flex-col">{children}</div>
             </div>
           </main>
         </div>
@@ -295,8 +308,8 @@ export function AppShell({ nav, role, userName, roleLabel, demo, preview, childr
 
       {menuOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <button type="button" aria-label="Close menu" className="absolute inset-0 bg-black/50" onClick={close} />
-          <div className="absolute inset-y-0 left-0 w-[260px] max-w-[85vw] bg-frame">{sidebar("phone")}</div>
+          <button ref={shadeRef} type="button" aria-label="Close menu" className="absolute inset-0 bg-black/50" onClick={close} />
+          <div ref={sheetRef} className="absolute inset-y-0 left-0 w-[260px] max-w-[85vw] bg-frame">{sidebar("phone")}</div>
         </div>
       ) : null}
     </div>

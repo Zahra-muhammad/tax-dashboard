@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { einvoiceFeeReceivedAction } from "./actions";
-import { Button, Card, CardHeader, cx, EmptyState, PageHeader, Pill, type PillTone } from "@/components/ui/basics";
+import { CountUp } from "@/components/motion/CountUp";
+import { Reveal } from "@/components/motion/Reveal";
+import { SlidingTabs } from "@/components/motion/SlidingTabs";
+import { Button, Card, CardHeader, EmptyState, PageHeader, Pill, type PillTone } from "@/components/ui/basics";
 import { getCurrentUser } from "@/lib/auth/session";
 import { loadTaxRules } from "@/lib/data/rules";
 import { fmtDate } from "@/lib/format";
@@ -110,20 +113,17 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
         ].map(([label, fils, f]) => (
           <Link key={String(label)} href={`/payments?filter=${String(f)}${q}`} data-testid={`money-${String(f)}`} className="rounded-card border border-line bg-card p-4 hover:border-line-strong">
             <p className="text-[13px] text-muted">{label}</p>
-            <p className="mt-1 text-[20px] font-semibold tabular-nums" data-testid="money-value">{formatAed(Number(fils))}</p>
+            <p className="mt-1 text-[20px] font-semibold tabular-nums" data-testid="money-value"><CountUp text={formatAed(Number(fils))} /></p>
           </Link>
         ))}
       </div>
-      <div className="mb-3 flex flex-wrap gap-1 text-[13px]">
-        {FILTERS.map(([k, l]) => (
-          <Link key={k} href={`/payments?filter=${k}${q}`} aria-current={filter === k ? "page" : undefined} className={cx("rounded-[8px] px-2.5 py-1", filter === k ? "bg-card font-medium shadow-[0_0_0_1px_var(--color-line)]" : "text-muted hover:text-ink")}>{l}</Link>
-        ))}
-      </div>
+      <SlidingTabs label="Show invoices" className="mb-3" items={FILTERS.map(([k, l]) => ({ key: k, href: `/payments?filter=${k}${q}`, current: filter === k, label: l }))} />
       {mine ? (
         <p className="mb-3 text-[13px] text-muted" data-testid="payments-mine">
           Showing the invoices of your clients only. <Link href={`/payments?filter=${filter}`} className="text-azure-strong underline">Show everyone&apos;s</Link>
         </p>
       ) : null}
+      <Reveal k={filter}>
       <Card>
         {shown.length === 0 ? (
           <EmptyState title="Nothing here 🎉" icon="✓" />
@@ -131,7 +131,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-[13px]">
               <thead className="border-b border-line text-[12px] text-muted"><tr><th className="px-5 py-2 font-medium">Invoice</th><th className="px-3 py-2 font-medium">Client</th><th className="px-3 py-2 font-medium">Status</th><th className="px-3 py-2 font-medium">Due</th><th className="px-3 py-2 text-right font-medium">Paid</th><th className="px-5 py-2 text-right font-medium">Total</th></tr></thead>
-              <tbody>
+              <tbody data-stagger>
                 {shown.map((r) => (
                   <tr key={r.id} className="border-b border-line last:border-0">
                     <td className="px-5 py-2.5"><Link href={`/payments/${r.id}`} className="font-medium hover:underline">{r.no ?? "Not raised"}</Link><span className="block max-w-xs truncate text-[12px] text-muted">{r.description}</span></td>
@@ -149,6 +149,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
           </div>
         )}
       </Card>
+      </Reveal>
 
       <Card className="mt-5">
         <CardHeader

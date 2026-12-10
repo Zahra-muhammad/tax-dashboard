@@ -1,5 +1,6 @@
 'use client';
 
+import { stepOf, type CalcKind } from '@/lib/calculator/kinds';
 import { useEffect, useRef, useState } from 'react';
 import type { FileKind, ParsedFile } from '@/lib/calculator/engine/types';
 import { FILE_KIND_LABELS, SHEET_ROLE_LABELS, refText } from '@/lib/calculator/engine/types';
@@ -30,6 +31,8 @@ export function Upload(props: {
   storage?: 'client' | 'none';
   /** FinApt: documents already stored with the saved calculation. */
   stored?: { id: string; fileName: string }[];
+  /** FinApt: which calculator (CT or VAT) the files are for: its own words and step number. */
+  kind?: CalcKind;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -49,9 +52,13 @@ export function Upload(props: {
   return (
     <Section
       id="upload"
-      step="1."
+      step={`${stepOf(props.kind ?? 'ct', 'upload') ?? '1'}.`}
       title="Upload files"
-      intro={`Add the financial statements and trial balance. The general ledger, VAT returns and related-parties list are optional. Files are read in this browser.${
+      intro={`${
+        props.kind === 'vat'
+          ? 'Add the sales register, purchase register and imports list for the period (Excel or CSV; they can be sheets in one workbook). Files are read in this browser.'
+          : 'Add the financial statements and trial balance. The general ledger, VAT returns and related-parties list are optional. Files are read in this browser.'
+      }${
         props.storage === 'client' ? " Each file is also kept with the client's documents (private storage)." : ' Nothing is kept until you use “Save to a client”: this is a quick check.'
       }`}
     >

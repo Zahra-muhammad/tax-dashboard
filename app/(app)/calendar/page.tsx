@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { CalendarBoard } from "@/components/calendar/CalendarBoard";
-import { cx, PageHeader } from "@/components/ui/basics";
+import { SlidingTabs } from "@/components/motion/SlidingTabs";
+import { PageHeader } from "@/components/ui/basics";
 import { Icon } from "@/components/ui/icons";
 import { buildDoneEvents, buildEvents, monthGrid, weekStart } from "@/lib/calendar";
 import { getCurrentUser } from "@/lib/auth/session";
@@ -163,8 +163,6 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
           ? `${formatDate(from).slice(0, -5)} – ${formatDate(to)}` // "30 Nov – 6 Dec 2026"
           : `${formatDate(from)} – ${formatDate(to)}`;
   // the white-pill tabs from the design
-  const pill = (on: boolean) => cx("flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[12.5px] font-medium transition-colors", on ? "bg-card text-ink shadow-[0_1px_3px_rgba(22,24,29,0.1)]" : "text-muted hover:text-ink");
-
   return (
     <>
       <PageHeader
@@ -172,32 +170,28 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
         description={mine ? "Deadlines for your tasks and your clients, and the work you've finished." : "Everyone's deadlines, and the work the team has finished."}
         actions={
           <>
-            <nav className="inline-flex rounded-full bg-soft p-1" aria-label="View">
-              {(["month", "week", "list"] as const).map((v) => (
-                <Link key={v} href={href({ view: v })} aria-current={view === v ? "page" : undefined} className={cx(pill(view === v), "capitalize")}>
-                  {v}
-                </Link>
-              ))}
-            </nav>
+            <SlidingTabs look="white" label="View" items={(["month", "week", "list"] as const).map((v) => ({ key: v, href: href({ view: v }), current: view === v, label: v[0]!.toUpperCase() + v.slice(1) }))} />
             {user.role !== "staff" ? (
-              <nav className="inline-flex rounded-full bg-soft p-1" aria-label="Whose work">
-                {(
+              <SlidingTabs
+                look="white"
+                label="Whose work"
+                items={(
                   [
                     [false, "Everyone"],
                     [true, "Only mine"],
                   ] as const
-                ).map(([onlyMine, label]) => (
-                  <Link
-                    key={label}
-                    href={`/calendar?${new URLSearchParams({ view, date: anchor, ...(onlyMine ? { mine: "1" } : {}) }).toString()}`}
-                    aria-current={(sp.mine === "1") === onlyMine ? "page" : undefined}
-                    className={pill((sp.mine === "1") === onlyMine)}
-                  >
-                    <Icon name={onlyMine ? "work" : "team"} size={14} />
-                    {label}
-                  </Link>
-                ))}
-              </nav>
+                ).map(([onlyMine, label]) => ({
+                  key: label,
+                  href: `/calendar?${new URLSearchParams({ view, date: anchor, ...(onlyMine ? { mine: "1" } : {}) }).toString()}`,
+                  current: (sp.mine === "1") === onlyMine,
+                  label: (
+                    <>
+                      <Icon name={onlyMine ? "work" : "team"} size={14} />
+                      {label}
+                    </>
+                  ),
+                }))}
+              />
             ) : null}
           </>
         }

@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { cx } from "@/components/ui/basics";
+import { SlidingTabs } from "@/components/motion/SlidingTabs";
 import { Input, Select } from "@/components/ui/form";
 import { TASK_FILTERS } from "@/lib/tasks/model";
 
@@ -80,18 +79,7 @@ export function TaskFilters({
         </button>
       </form>
       {showView ? (
-        <div className="flex items-center gap-1 text-[13px]">
-          {(["list", "board"] as const).map((v) => (
-            <Link
-              key={v}
-              href={viewHref(v)}
-              aria-current={view === v ? "page" : undefined}
-              className={cx("rounded-[8px] px-2.5 py-1", view === v ? "bg-card font-medium shadow-[0_0_0_1px_var(--color-line)]" : "text-muted hover:text-ink")}
-            >
-              {v === "list" ? "List" : "Board"}
-            </Link>
-          ))}
-        </div>
+        <SlidingTabs label="View" items={(["list", "board"] as const).map((v) => ({ key: v, href: viewHref(v), current: view === v, label: v === "list" ? "List" : "Board" }))} />
       ) : null}
     </div>
   );

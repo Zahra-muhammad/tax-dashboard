@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { SlidingTabs } from "@/components/motion/SlidingTabs";
 import { cx, Pill } from "@/components/ui/basics";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { STATUS_LABELS, STATUS_TONE, type ClientStatus } from "@/lib/clients/schema";
@@ -121,25 +122,25 @@ export function ClientIdentity({ client, actions, compact }: { client: ClientHea
 /** The profile's sections. A task page sits under "Services". */
 export function ClientTabs({ clientId, current, counts }: { clientId: string; current: ClientTab; counts?: Partial<Record<ClientTab, number>> }) {
   return (
-    <nav aria-label="Client sections" className="mt-5 mb-5 flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {CLIENT_TABS.map(([key, label, icon]) => {
+    <SlidingTabs
+      look="line"
+      label="Client sections"
+      className="mt-5 mb-5"
+      items={CLIENT_TABS.map(([key, label, icon]) => {
         const n = counts?.[key];
-        return (
-          <Link
-            key={key}
-            href={`/clients/${clientId}?tab=${key}`}
-            aria-current={current === key ? "page" : undefined}
-            className={cx(
-              "-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13.5px] whitespace-nowrap",
-              current === key ? "border-ink font-medium text-ink" : "border-transparent text-muted hover:text-ink",
-            )}
-          >
-            <Icon name={icon} size={15} />
-            {label}
-            {n ? <span className="rounded-full bg-soft px-1.5 text-[11px] leading-[17px] font-medium text-ink-2 tabular-nums ring-1 ring-line">{n}</span> : null}
-          </Link>
-        );
+        return {
+          key,
+          href: `/clients/${clientId}?tab=${key}`,
+          current: current === key,
+          label: (
+            <>
+              <Icon name={icon} size={15} />
+              {label}
+              {n ? <span className="rounded-full bg-soft px-1.5 text-[11px] leading-[17px] font-medium text-ink-2 tabular-nums ring-1 ring-line">{n}</span> : null}
+            </>
+          ),
+        };
       })}
-    </nav>
+    />
   );
 }

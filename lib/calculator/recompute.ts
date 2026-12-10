@@ -10,6 +10,7 @@ import { isIsoDate, type IsoDate } from "@/lib/tax-rules/dates";
 import type { TaxRule } from "@/lib/tax-rules/rules";
 import { withCalculatorSettings } from "./apply";
 import { calculationLines, missingReasons, staffEdits, type CalculationLineRow, type StaffEdit } from "./edits";
+import type { CalcKind } from "./kinds";
 import { calculationResult, type CalculationResult } from "./result";
 import { calculatorSettings, type CalculatorSettings } from "./rules";
 
@@ -30,7 +31,7 @@ export function periodEndFor(ws: Workspace, taskPeriodEnd: string | null, today:
   return today;
 }
 
-export function recompute(ws: Workspace, rules: readonly TaxRule[], periodEnd: IsoDate): Recomputed {
+export function recompute(ws: Workspace, rules: readonly TaxRule[], periodEnd: IsoDate, kind: CalcKind = "ct"): Recomputed {
   const settings = calculatorSettings(rules, periodEnd);
   return withCalculatorSettings(settings, () => {
     const evaluation = evaluate(ws);
@@ -38,7 +39,7 @@ export function recompute(ws: Workspace, rules: readonly TaxRule[], periodEnd: I
     return {
       settings,
       evaluation,
-      result: calculationResult(ws, evaluation, settings),
+      result: calculationResult(ws, evaluation, settings, kind),
       lines: calculationLines(ws, evaluation),
       edits,
       missing: missingReasons(edits),

@@ -239,7 +239,7 @@ async function loadDemoCalculations(sql: SqlClient, rules: readonly TaxRule[], t
       periodStart: toIso(task.period_start),
       periodEnd,
     });
-    const done = recompute(ws, rules, periodEndFor(ws, periodEnd, today));
+    const done = recompute(ws, rules, periodEndFor(ws, periodEnd, today), type);
     const calc = await sql.query<{ id: string }>(
       `insert into public.calculations (task_id, type, version, workspace_json, result_json, status, prepared_by)
        values ($1, $2, 1, $3::jsonb, $4::jsonb, 'draft', $5) returning id`,

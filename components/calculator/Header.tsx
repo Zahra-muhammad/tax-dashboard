@@ -1,6 +1,8 @@
 'use client';
 
 import type { Evaluation } from '@/lib/calculator/engine/workspace';
+import type { CalcKind } from '@/lib/calculator/kinds';
+import { CountUp } from '@/components/motion/CountUp';
 import type { Workspace } from '@/lib/calculator/engine/types';
 import { fmtDate, num, pct } from '@/lib/calculator/engine/util';
 
@@ -11,8 +13,10 @@ export function Header(props: {
   ws: Workspace;
   ev: Evaluation;
   dirty: boolean;
-  /** FinApt: "CT", "VAT" or "Quick check". */
+  /** FinApt: "CT" or "VAT". */
   badge: string;
+  /** FinApt: which calculator this is: it shows only its own figure (corporate tax, or VAT). */
+  kind: CalcKind;
   title: string;
   /** FinApt: e.g. "Version 3 · in review". */
   status: string;
@@ -28,8 +32,8 @@ export function Header(props: {
 }) {
   const { ws, ev } = props;
   const r = ev.result;
-  // Only VAT data (no trial balance and no profit figure): show the VAT result instead of corporate tax 0.
-  const vatOnly = ev.vat.hasData && ws.tbLines.length === 0 && ws.headline.pbt.value === undefined;
+  // FinApt: the VAT calculator always shows VAT; the corporate tax calculator corporate tax.
+  const vatOnly = props.kind === 'vat';
   const sub = [ws.clientName || 'No client name yet', ws.profile.periodEnd ? `period end ${fmtDate(ws.profile.periodEnd)}` : '', props.dirty ? 'unsaved changes' : props.status].filter(Boolean).join(' · ');
   return (
     <div className="header-inner">
@@ -46,22 +50,21 @@ export function Header(props: {
         <div className="tax-figure" aria-live="polite">
           <span className="label">{ev.vat.payable >= 0 ? 'VAT payable' : 'VAT refundable'}</span>
           <strong className="big" data-testid="tax-figure">
-            <span className="cur">AED</span> {num(Math.abs(ev.vat.payable), 2)}
+            <span className="cur">AED</span> <CountUp text={num(Math.abs(ev.vat.payable), 2)} />
           </strong>
           <span className="sub">
-            Output AED {num(ev.vat.outputVat, 2)} · input AED {num(ev.vat.inputRecoverable, 2)} · no trial balance, so no corporate tax
+            {ev.vat.hasData ? `Output VAT AED ${num(ev.vat.outputVat, 2)} · input VAT AED ${num(ev.vat.inputRecoverable, 2)}` : 'Upload the sales and purchase registers to work it out'}
           </span>
         </div>
       ) : (
         <div className="tax-figure" aria-live="polite">
           <span className="label">Corporate tax due</span>
           <strong className="big" data-testid="tax-figure">
-            <span className="cur">AED</span> {num(Math.round(r.tax))}
+            <span className="cur">AED</span> <CountUp text={num(Math.round(r.tax))} />
           </strong>
           <span className="sub">
             {REGIME[r.regime]} · taxable AED {num(Math.round(r.taxableAfterLoss))}
             {r.pbt > 0 ? ` · ${pct(r.effectiveRate)} of PBT` : ''}
-            {ev.vat.hasData ? ` · VAT ${ev.vat.payable >= 0 ? 'payable' : 'refundable'} AED ${num(Math.abs(ev.vat.payable))}` : ''}
           </span>
         </div>
       )}

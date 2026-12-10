@@ -7,6 +7,7 @@ import type { RegisterTotals, SalesLine, VatBox, VatLine } from '@/lib/calculato
 import { SUPPLY_LABELS } from '@/lib/calculator/engine/vat';
 import { SETTINGS } from '@/lib/calculator/engine/settings';
 import type { Evaluation } from '@/lib/calculator/engine/workspace';
+import { CountUp } from '@/components/motion/CountUp';
 import type { Update } from './Profile';
 import { LevelBadge, Section } from './ui';
 
@@ -16,7 +17,8 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'ma
   return (
     <div className={`stat ${tone ?? ''}`}>
       <span className="stat-label">{label}</span>
-      <span className="stat-value">{value}</span>
+      {/* FinApt: the figure counts up to its new value */}
+      <CountUp className="stat-value" text={value} />
     </div>
   );
 }
@@ -104,7 +106,7 @@ function BoxesTable({ boxes }: { boxes: VatBox[] }) {
   );
 }
 
-export function Vat({ ws, ev, update }: { ws: Workspace; ev: Evaluation; update: Update }) {
+export function Vat({ ws, ev, update, step, title }: { ws: Workspace; ev: Evaluation; update: Update; step?: string; title?: string }) {
   const v = ev.vat;
   const setChoice = (key: string, patch: Partial<VatChoice>) =>
     update((w) => {
@@ -118,8 +120,8 @@ export function Vat({ ws, ev, update }: { ws: Workspace; ev: Evaluation; update:
   return (
     <Section
       id="vat"
-      step="7"
-      title="VAT"
+      step={step ?? '7'}
+      title={title ?? 'VAT'}
       intro={`Worked out from the sales and purchase registers and the imports list at the ${pct(v.rate, 0)} standard rate, and set out as the VAT return (VAT201). Input VAT is blocked (UAE VAT Executive Regulation Art. 53) for entertainment of people who are not employees, motor vehicles available for personal use, and goods or services for employees' personal use, and held when the supplier's TRN is missing. Change any purchase or import line, with a reason.`}
     >
       {!v.hasData ? (

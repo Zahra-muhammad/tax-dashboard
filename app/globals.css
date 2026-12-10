@@ -48,6 +48,9 @@
 
   /* one colour dot per tax */
   --color-tax-ct: #c9a35a;
+  /* the corporate tax calculator's badge (soft gold, readable dark gold text) */
+  --color-tax-ct-soft: #f6efe1;
+  --color-tax-ct-ink: #7a5b22;
   --color-tax-vat: #4c7be8;
   --color-tax-tp: #8e74e0;
   --color-tax-einv: #3fb592;
@@ -148,4 +151,25 @@ body::-webkit-scrollbar {
 [data-needs-answer][data-empty="true"] {
   background-color: var(--color-yellow-bg);
   border-color: var(--color-yellow-line);
+}
+
+/*
+ * Motion (GSAP does the rest, see components/motion). The loading shapes fade in only
+ * after a moment, so a quick page never flashes them. "Reduce motion" turns this off.
+ */
+@keyframes loading-late {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.loading-late {
+  animation: loading-late 0.2s ease-out 0.15s both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-late {
+    animation: none;
+  }
 }

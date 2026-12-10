@@ -25,6 +25,9 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: "retain-on-failure",
+    // the app's animations (counting numbers, pages gliding in) are off with "reduce motion",
+    // so a test never reads a figure half-way through counting up
+    contextOptions: { reducedMotion: "reduce" },
   },
   projects: [
     { name: "laptop", use: { ...devices["Desktop Chrome"], viewport: { width: 1366, height: 800 } }, grepInvert: /@phone/ },

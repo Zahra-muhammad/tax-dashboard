@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { z } from "zod";
 import { clientInitials } from "@/components/clients/ClientProfileHeader";
-import { ButtonLink, Card, CardHeader, cx, EmptyState, PageHeader, Pill, TaxDot } from "@/components/ui/basics";
+import { CountUp } from "@/components/motion/CountUp";
+import { Reveal } from "@/components/motion/Reveal";
+import { SlidingTabs } from "@/components/motion/SlidingTabs";
+import { ButtonLink, Card, CardHeader, EmptyState, PageHeader, Pill, TaxDot } from "@/components/ui/basics";
 import { getCurrentUser } from "@/lib/auth/session";
 import { rowsOf } from "@/lib/data/must";
 import { loadSettings, numberSetting } from "@/lib/data/rules";
@@ -84,20 +87,23 @@ export default async function ProposalsPage({ searchParams }: PageProps<"/propos
         actions={<ButtonLink href="/proposals/new" variant="primary">New proposal</ButtonLink>}
       />
 
-      <nav aria-label="Show proposals" className="mb-4 inline-flex flex-wrap gap-1 rounded-[10px] bg-soft p-1 text-[13px]">
-        {PROPOSAL_TABS.map((t) => (
-          <Link
-            key={t.key}
-            href={t.key === "open" ? "/proposals" : `/proposals?show=${t.key}`}
-            aria-current={tab === t.key ? "page" : undefined}
-            className={cx("rounded-[8px] px-3 py-1.5", tab === t.key ? "bg-card font-medium text-ink shadow-[0_0_0_1px_var(--color-line)]" : "text-muted hover:text-ink")}
-          >
-            {t.label} <span className="ml-0.5 text-muted tabular-nums">{counts[t.key]}</span>
-          </Link>
-        ))}
-      </nav>
+      <SlidingTabs
+        label="Show proposals"
+        className="mb-4"
+        items={PROPOSAL_TABS.map((t) => ({
+          key: t.key,
+          href: t.key === "open" ? "/proposals" : `/proposals?show=${t.key}`,
+          current: tab === t.key,
+          label: (
+            <>
+              {t.label} <span className="ml-0.5 text-muted tabular-nums">{counts[t.key]}</span>
+            </>
+          ),
+        }))}
+      />
 
-      {groups.length === 0 ? (
+      <Reveal k={tab}>
+        {groups.length === 0 ? (
         <Card>
           {tab === "open" ? (
             <EmptyState title="No open proposals">
@@ -118,9 +124,9 @@ export default async function ProposalsPage({ searchParams }: PageProps<"/propos
                   </>
                 }
                 subtitle={g.hint}
-                action={<span className="pt-0.5 text-[13px] whitespace-nowrap text-muted tabular-nums">{formatAed(g.totalFils)}</span>}
+                action={<CountUp text={formatAed(g.totalFils)} className="pt-0.5 text-[13px] whitespace-nowrap text-muted tabular-nums" />}
               />
-              <ul className="divide-y divide-divider">
+              <ul data-stagger className="divide-y divide-divider">
                 {g.rows.map((r) => {
                   const st = rowStatus(r, today, noReplyDays);
                   const shown = r.services.slice(0, 3);
@@ -156,6 +162,7 @@ export default async function ProposalsPage({ searchParams }: PageProps<"/propos
           ))}
         </div>
       )}
+      </Reveal>
     </>
   );
 }

@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { cx } from "@/components/ui/basics";
+import { gsap, reducedMotion } from "@/components/motion/gsap";
+import { startNavProgress } from "@/components/motion/NavProgress";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { matchPages, MIN_QUERY, type HitKind, type PageEntry, type SearchGroup, type SearchHit } from "@/lib/search/query";
 
@@ -49,6 +51,15 @@ export function SearchPalette({ onClose, pages, pagesOnly }: Props) {
   const [results, setResults] = useState<{ q: string; groups: SearchGroup[] } | null>(null);
   const [failed, setFailed] = useState<{ q: string; message: string } | null>(null);
   const [active, setActive] = useState(0);
+
+  // it opens with a quick drop-in (none with "reduce motion")
+  const backdropRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (reducedMotion() || !panelRef.current || !backdropRef.current) return;
+    gsap.fromTo(backdropRef.current, { opacity: 0 }, { opacity: 1, duration: 0.18 });
+    gsap.fromTo(panelRef.current, { opacity: 0, y: -12, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.24, clearProps: "transform" });
+  }, []);
 
   // focus the box; give focus back to whatever had it when the search closes
   useEffect(() => {
@@ -109,6 +120,7 @@ export function SearchPalette({ onClose, pages, pagesOnly }: Props) {
   const go = (hit: SearchHit | undefined) => {
     if (!hit) return;
     onClose();
+    startNavProgress();
     router.push(hit.href);
   };
 
@@ -137,8 +149,8 @@ export function SearchPalette({ onClose, pages, pagesOnly }: Props) {
 
   return (
     <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label="Search" onKeyDown={onKeyDown}>
-      <button type="button" tabIndex={-1} aria-label="Close search" className="absolute inset-0 cursor-default bg-black/45" onClick={onClose} />
-      <div className="relative mx-auto mt-[10vh] w-[calc(100vw-24px)] max-w-[620px] overflow-hidden rounded-[16px] bg-card shadow-[0_24px_60px_-12px_rgba(0,0,0,0.45)] ring-1 ring-black/5">
+      <button ref={backdropRef} type="button" tabIndex={-1} aria-label="Close search" className="absolute inset-0 cursor-default bg-black/45" onClick={onClose} />
+      <div ref={panelRef} className="relative mx-auto mt-[10vh] w-[calc(100vw-24px)] max-w-[620px] overflow-hidden rounded-[16px] bg-card shadow-[0_24px_60px_-12px_rgba(0,0,0,0.45)] ring-1 ring-black/5">
         {/* the bar shows the box has focus: a Dark Azure line under it */}
         <div className="flex items-center gap-2.5 border-b border-line px-4 focus-within:border-azure">
           <Icon name="search" size={16} className="shrink-0 text-muted" />

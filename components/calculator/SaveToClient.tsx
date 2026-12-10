@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { findReturnsForCalculator, type ClientChoice, type ReturnChoice } from '@/app/(app)/calculator/actions';
 import { fmtDate } from '@/lib/calculator/engine/util';
+import type { CalcKind } from '@/lib/calculator/kinds';
 import { STATUS_LABEL, type VersionRow } from './VersionsPanel';
 
 /**
@@ -11,11 +12,14 @@ import { STATUS_LABEL, type VersionRow } from './VersionsPanel';
  * calculation is saved there as a new version, with the files that were read.
  */
 export function SaveToClient({
+  kind,
   onClose,
   onPick,
   busy,
   error,
 }: {
+  /** FinApt: the CT calculator saves to Corporate Tax returns, the VAT calculator to VAT returns. */
+  kind: CalcKind;
   onClose: () => void;
   onPick: (client: ClientChoice, ret: ReturnChoice) => void;
   busy: boolean;
@@ -43,7 +47,7 @@ export function SaveToClient({
       const r = await findReturnsForCalculator(term).catch(() => ({ ok: false as const, error: 'The clients couldn’t be read. Please try again.' }));
       if (!live) return;
       if (r.ok) {
-        setFound({ q: term, clients: r.clients });
+        setFound({ q: term, clients: r.clients.map((c) => ({ ...c, returns: c.returns.filter((x) => x.type === kind) })) });
         setFailed(null);
       } else setFailed(r.error);
     }, 200);
@@ -51,7 +55,7 @@ export function SaveToClient({
       live = false;
       window.clearTimeout(t);
     };
-  }, [term]);
+  }, [term, kind]);
 
   // clients with a return to save to first
   const clients = term.length >= 2 && found ? [...found.clients].sort((a, b) => Number(b.returns.length > 0) - Number(a.returns.length > 0)) : [];
@@ -67,7 +71,7 @@ export function SaveToClient({
           </button>
         </div>
         <p className="muted small">
-          The calculation is saved on the client&rsquo;s Corporate Tax or VAT return as a new version, and the files you read are kept with the client&rsquo;s documents. It
+          The calculation is saved on the client&rsquo;s {kind === 'vat' ? 'VAT' : 'Corporate Tax'} return as a new version, and the files you read are kept with the client&rsquo;s documents. It
           then shows on the client&rsquo;s profile, under Calculations.
         </p>
         <div className="field" style={{ marginTop: 14 }}>
@@ -111,7 +115,7 @@ export function SaveToClient({
               </div>
               {c.returns.length === 0 ? (
                 <p className="faint small">
-                  No CT or VAT return open.{' '}
+                  No {kind === 'vat' ? 'VAT' : 'Corporate Tax'} return open.{' '}
                   <a href={`/tasks/new?client=${c.id}`} target="_blank" rel="noreferrer" title="Opens in a new tab, so this calculation stays here. Then search again.">
                     Create one (new tab)
                   </a>

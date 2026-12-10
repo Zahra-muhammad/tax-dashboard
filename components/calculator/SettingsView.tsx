@@ -1,5 +1,6 @@
 'use client';
 
+import { settingIsFor, type CalcKind } from '@/lib/calculator/kinds';
 import { useState } from 'react';
 import { SETTING_INFO, formatSetting, settingValue, type SettingInfo } from '@/lib/calculator/engine/settings';
 import { fmtDate } from '@/lib/calculator/engine/util';
@@ -28,21 +29,27 @@ function Status({ u }: { u: SettingUse }) {
  * version in force for this period. The calculator's own values in settings.ts are only the
  * fallback, shown as "no rule: built-in value" when no version is in force.
  */
-export function SettingsView({ settings }: { settings: CalculatorSettings }) {
+export function SettingsView({ settings, kind = 'ct', step }: { settings: CalculatorSettings; kind?: CalcKind; step?: string }) {
   const [all, setAll] = useState(false);
-  const rows = settings.uses.filter((u) => all || KEY_ROWS.includes(u.setting));
-  const flagged = settings.uses.filter((u) => u.status === 'missing' || (u.rule && !u.rule.confirmed && u.rule.referenceStatus !== 'stated')).length;
+  // FinApt: each calculator lists its own settings (the VAT calculator only the VAT rate)
+  const uses = settings.uses.filter((u) => settingIsFor(kind, u.ruleKey));
+  // a short list (the VAT calculator's) is shown whole
+  const showAll = all || uses.length <= KEY_ROWS.length;
+  const rows = uses.filter((u) => showAll || KEY_ROWS.includes(u.setting));
+  const flagged = uses.filter((u) => u.status === 'missing' || (u.rule && !u.rule.confirmed && u.rule.referenceStatus !== 'stated')).length;
 
   return (
     <Section
       id="settings"
-      step="10"
+      step={step ?? '10'}
       title="Settings"
       badge={<Pill kind="neutral">from tax rules</Pill>}
       intro={
         <>
           Every rate, threshold and date the calculator uses, from <a href="/settings/rules">Settings → Tax rules</a>, in the version in force for the period ending{' '}
-          {fmtDate(settings.periodEnd)} (penalties: the version in force on {fmtDate(settings.lateFrom)}, the first day a return would be late).
+          {fmtDate(settings.periodEnd)}
+          {/* FinApt: the late-return penalties are corporate tax ones */}
+          {kind === 'ct' ? ` (penalties: the version in force on ${fmtDate(settings.lateFrom)}, the first day a return would be late)` : ''}.
           {flagged > 0 && ` ${flagged} of them still need the tax team to check their source.`}
         </>
       }
@@ -86,9 +93,11 @@ export function SettingsView({ settings }: { settings: CalculatorSettings }) {
           </tbody>
         </table>
       </div>
-      <button type="button" className="link-btn strong" aria-expanded={all} aria-controls="settings-table" onClick={() => setAll((v) => !v)}>
-        {all ? 'Show the key settings only' : `Show all ${settings.uses.length} settings`} <span aria-hidden="true">{all ? '↑' : '→'}</span>
-      </button>
+      {uses.length > KEY_ROWS.length && (
+        <button type="button" className="link-btn strong" aria-expanded={all} aria-controls="settings-table" onClick={() => setAll((v) => !v)}>
+          {all ? 'Show the key settings only' : `Show all ${uses.length} settings`} <span aria-hidden="true">{all ? '↑' : '→'}</span>
+        </button>
+      )}
     </Section>
   );
 }

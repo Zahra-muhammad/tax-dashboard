@@ -27,6 +27,8 @@ const FOR_EVERYONE: PageEntry[] = [
   { label: "New proposal", href: "/proposals/new", words: "add proposal quote create" },
   { label: "Don't let it slip", href: "/dashboard/slip", words: "slipping late at risk overdue" },
   { label: "My account", href: "/account", words: "password profile login two-step" },
+  { label: "Corporate tax calculator", href: "/calculator/ct", words: "ct calculator quick check taxable income profit" },
+  { label: "VAT calculator", href: "/calculator/vat", words: "vat return calculator quick check payable refund" },
 ];
 
 const FOR_ADMIN: PageEntry[] = [
