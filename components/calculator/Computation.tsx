@@ -5,6 +5,7 @@ import { SETTINGS } from '@/lib/calculator/engine/settings';
 import type { Evaluation } from '@/lib/calculator/engine/workspace';
 import { aed, num, pct } from '@/lib/calculator/engine/util';
 import { CountUp } from '@/components/motion/CountUp';
+import { showAccountLine } from './Accounts';
 import { Pill, RuleChip, Section } from './ui';
 
 /** kind: "step", "step strong", "detail" or "total". */
@@ -52,7 +53,7 @@ export function Computation({ ev }: { ev: Evaluation }) {
           : { kind: 'neutral' as const, text: 'Not eligible' };
 
   return (
-    <Section id="computation" step="6" title="Computation" intro="The tax tape, step by step. Each add-back shows its rule and the line it came from.">
+    <Section id="computation" step="6" title="Computation" intro="The tax tape, step by step. Each add-back shows the account, the amount and the reason; use Change if it should be treated differently.">
       <div className="comp-grid">
         <div className="tape" role="table" aria-label="Tax computation">
           <Row
@@ -60,10 +61,10 @@ export function Computation({ ev }: { ev: Evaluation }) {
             kind="step"
             desc={
               <>
-                Profit before tax <span className="faint">· {ev.pbtSource || 'Not found'}</span>
+                {r.startsAfterTax ? 'Profit after corporate tax' : 'Profit before tax'} <span className="faint">· {ev.pbtSource || 'Not found'}</span>
               </>
             }
-            amount={num(r.pbt)}
+            amount={num(r.startProfit)}
           />
           <Row step="Step 2" kind="step" desc="Add-backs" amount={`+ ${num(r.totalAddBacks)}`} />
           {r.addBacks.length === 0 && <Row kind="detail" desc="No add-backs." />}
@@ -82,6 +83,11 @@ export function Computation({ ev }: { ev: Evaluation }) {
                 <>
                   {a.basis}
                   {a.answer ? ` · ${a.answer}` : ''}
+                  {a.lineKey && (
+                    <button type="button" className="link-btn change-line" onClick={() => showAccountLine(a.lineKey!)} aria-label={`Change how ${a.account || a.label} is treated`}>
+                      Change
+                    </button>
+                  )}
                 </>
               }
               rule={a.ruleId}
@@ -127,6 +133,32 @@ export function Computation({ ev }: { ev: Evaluation }) {
             </>
           ) : (
             <Row step="Step 6" kind="total" desc={taxDesc} amount={num(Math.round(r.tax))} />
+          )}
+          {r.noEffect.length > 0 && (
+            <div role="rowgroup" data-testid="no-effect-lines">
+              <Row kind="step" desc="VAT and tax lines that change nothing" />
+              {r.noEffect.map((l) => (
+                <Row
+                  key={l.lineKey}
+                  kind="detail"
+                  desc={
+                    <>
+                      {l.account}
+                      {l.source ? ` · ${l.source}` : ''}
+                    </>
+                  }
+                  meta={
+                    <>
+                      {l.reason}
+                      <button type="button" className="link-btn change-line" onClick={() => showAccountLine(l.lineKey)} aria-label={`Change how ${l.account} is treated`}>
+                        Change
+                      </button>
+                    </>
+                  }
+                  amount={`${num(Math.abs(l.balance))} ${l.balance >= 0 ? 'Dr' : 'Cr'}`}
+                />
+              ))}
+            </div>
           )}
         </div>
 

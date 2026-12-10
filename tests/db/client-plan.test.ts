@@ -6,6 +6,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildClientPlan, type PlanChoice, type PlanService } from "../../lib/clients/plan";
+import { buildImportPlan } from "../../lib/import/work";
 import { loadJobContext } from "../../lib/jobs/context";
 import type { AcceptClient } from "../../lib/proposals/plan";
 import { isoDate } from "../../lib/tax-rules/dates";
@@ -172,6 +173,31 @@ describe("adding a client with a plan", () => {
     });
     const left = await db.query(`select 1 from public.clients where legal_name = 'Plan Refused LLC'`);
     expect(left.rows).toHaveLength(0);
+  });
+
+  it("an imported client gets its repeat, its open work and its owner from the file (lib/import/work.ts)", async () => {
+    const ctx = await loadJobContext(db);
+    const r = buildImportPlan(
+      [
+        { code: "CT-1.4", state: "finished", event_date: null, deadline: null },
+        { code: "CT-1.1", state: "open", event_date: isoDate("2026-11-20"), deadline: null },
+        { code: "CT-1.2", state: "finished", event_date: null, deadline: null },
+        { code: "P2-4.1", state: "open", event_date: null, deadline: null },
+      ],
+      { financial_year_end_month: 12, financial_year_end_day: 31, vat_tax_period: null, vat_period_start_month: null },
+      { services, rules: ctx.rules, holidays: [...ctx.calendar.holidays], weekend: [...ctx.calendar.weekend], shiftOnNonWorkingDay: ctx.shiftOnNonWorkingDay, today },
+    );
+    expect(r.notes.join(" ")).toMatch(/on hold/);
+    const res = await createWithPlan(
+      staff,
+      { legal_name: "Imported Trading LLC", owner_id: staff2, financial_year_end_month: 12, financial_year_end_day: 31 },
+      { tasks: r.plan.tasks, recurrences: r.plan.recurrences },
+    );
+    const id = res.rows[0]?.r.client_id;
+    const tasks = await db.query(`select s.code, t.legal_deadline::text as due, t.assignee_id from public.tasks t join public.services s on s.id = t.service_id where t.client_id = $1`, [id]);
+    expect(tasks.rows).toEqual([{ code: "CT-1.1", due: "2027-02-20", assignee_id: staff2 }]);
+    const repeats = await db.query(`select s.code from public.recurrences r join public.services s on s.id = r.service_id where r.client_id = $1`, [id]);
+    expect(repeats.rows).toEqual([{ code: "CT-1.4" }]);
   });
 
   it("can't be used by anonymous visitors", async () => {

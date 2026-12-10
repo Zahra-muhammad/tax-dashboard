@@ -19,7 +19,9 @@ const nextConfig: NextConfig = {
   typescript: { tsconfigPath: "tsconfig.next.json" },
   // Preview mode (dev only) runs the real migrations in PGlite; load it with
   // plain Node instead of bundling its WebAssembly files.
-  serverExternalPackages: ["@electric-sql/pglite"],
+  serverExternalPackages: ["@electric-sql/pglite", "@electric-sql/pglite-pgvector"],
+  // the assistant reads its guide from these files until they are indexed
+  outputFileTracingIncludes: { "/*": ["./docs/assistant-guide/*.md", "./GO_LIVE_CHECKLIST.md"] },
   experimental: {
     // Excel imports are read on the server (documents go straight to storage instead)
     serverActions: { bodySizeLimit: "4mb" },

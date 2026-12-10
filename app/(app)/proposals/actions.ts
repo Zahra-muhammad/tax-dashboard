@@ -13,6 +13,7 @@ import { listHtml } from "@/lib/email/render";
 import { queueClientEmail } from "@/lib/email/queue";
 import { fmtDate } from "@/lib/format";
 import { friendlyError, logError } from "@/lib/log-error";
+import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { parseAedToFils } from "@/lib/money";
 import { ProposalPdf } from "@/lib/pdf/ProposalPdf";
 import { buildAcceptPlan, needsApproval } from "@/lib/proposals/plan";
@@ -146,17 +147,14 @@ export async function saveWordingAction(_prev: ProposalState, formData: FormData
   return { ok: true, message: "Wording saved. Preview the PDF to check it." };
 }
 
-async function notifyHeads(supabase: Awaited<ReturnType<typeof createClient>>, title: string, link: string) {
-  const { data: heads } = await supabase.from("profiles").select("id").eq("role", "head").eq("active", true);
-  for (const h of heads ?? []) await supabase.from("notifications").insert({ user_id: h.id, kind: "approval_needed", title, link });
-}
-
+// Who hears about it (the Head: waiting for approval; the author: approved; author, account owner
+// and Head: accepted or rejected) is decided by the database, see 20261210000200_notifications.sql.
 export async function sendForApprovalAction(id: string): Promise<ProposalState> {
   await getCurrentUser();
   const supabase = await createClient();
-  const { data: p, error } = await supabase.from("proposals").update({ status: "pending_approval" }).eq("id", z.uuid().parse(id)).eq("status", "draft").select("ref_no").single();
+  const { data: p, error } = await supabase.from("proposals").update({ status: "pending_approval" }).eq("id", z.uuid().parse(id)).eq("status", "draft").select("id").single();
   if (error || !p) return { error: "Only a draft can be sent for approval." };
-  await notifyHeads(supabase, `Approve proposal ${String(p.ref_no)} (fee below the minimum)`, `/proposals/${id}`);
+  emailNotificationsSoon();
   revalidatePath(`/proposals/${id}`);
   return { ok: true, message: "Sent to the Head of department for approval." };
 }
@@ -166,8 +164,7 @@ export async function approveProposalAction(id: string): Promise<ProposalState> 
   const supabase = await createClient();
   const { error } = await supabase.rpc("approve_proposal", { p_proposal_id: z.uuid().parse(id) });
   if (error) return { error: friendlyError(error) };
-  const { data: p } = await supabase.from("proposals").select("ref_no, created_by").eq("id", id).single();
-  if (p?.created_by) await supabase.from("notifications").insert({ user_id: p.created_by, kind: "approved", title: `Proposal ${String(p.ref_no)} approved`, body: "You can now send it to the client.", link: `/proposals/${id}` });
+  emailNotificationsSoon();
   revalidatePath(`/proposals/${id}`);
   return { ok: true, message: "Approved. The proposal can now be sent." };
 }
@@ -210,6 +207,7 @@ export async function recordDecisionAction(id: string, decision: "accepted" | "r
   if (decision === "rejected") {
     const { error } = await supabase.from("proposals").update({ status: "rejected", rejected_at: new Date().toISOString() }).eq("id", pid).eq("status", "sent");
     if (error) return { error: friendlyError(error) };
+    emailNotificationsSoon();
     revalidatePath(`/proposals/${pid}`);
     return { ok: true, message: "Marked as rejected." };
   }
@@ -233,6 +231,7 @@ export async function recordDecisionAction(id: string, decision: "accepted" | "r
     logError(error, { where: "accept proposal" });
     return { error: friendlyError(error) };
   }
+  emailNotificationsSoon();
   // email the client the checklist for everything they accepted
   const items = [...new Set(p.lines.flatMap((l) => p.checklists[l.service_id] ?? []))];
   await queueClientEmail(supabase, {

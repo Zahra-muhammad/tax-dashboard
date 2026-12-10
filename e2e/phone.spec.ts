@@ -15,9 +15,9 @@ const PAGES = [
   "/calendar", "/services/ct", "/services/vat", "/services/tp", "/services/einvoicing", "/services/pillar-two",
   "/proposals", "/proposals/new", "/payments", "/payments?filter=all", "/calculator", "/calculator/ct", "/calculator/vat", "/team", "/outbox", "/account",
   "/settings/general", "/settings/users", "/settings/services", "/settings/trackers", "/settings/rules", "/settings/holidays",
-  "/settings/templates", "/settings/bundles", "/settings/approval", "/settings/jobs", "/settings/audit",
+  "/settings/templates", "/settings/bundles", "/settings/approval", "/settings/jobs", "/settings/audit", "/settings/assistant", "/notifications", "/payments/new",
 ];
-const CLIENT_TABS = ["overview", "services", "documents", "communication", "fees", "history"];
+const CLIENT_TABS = ["overview", "services", "calculations", "documents", "communication", "fees", "history"];
 
 /** One demo row of each kind, for the detail pages. */
 async function detailPages(): Promise<string[]> {

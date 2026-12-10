@@ -80,7 +80,10 @@ describe("mapping columns and values", () => {
     expect(suggestField("Annual Rvenue 2024")).toBe("revenue_aed");
     expect(suggestField("Remarks")).toBe("notes");
     expect(suggestField("Sr. No")).toBe("skip");
-    expect(suggestField("WORK STATUS")).toBe("skip");
+    expect(suggestField("WORK STATUS")).toBe("work_status");
+    // an invoice's status is never taken for the work's status
+    expect(suggestField("Invoice Status")).toBe("skip");
+    expect(suggestField("PAYMENT STATUS")).toBe("skip");
   });
 
   it("maps known values and leaves unknown ones (like SRR) for staff to choose", () => {

@@ -1,28 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { reassignTasksAction, type ReassignState } from "@/app/(app)/team/actions";
+import { useState } from "react";
+import { AssignDialog } from "@/components/tasks/AssignDialog";
+import { PriorityPill } from "@/components/tasks/PriorityPill";
 import { Button, EmptyState } from "@/components/ui/basics";
-import { Field, FormMessage, Input, Select } from "@/components/ui/form";
+import type { AssignTask } from "@/lib/team/assign";
 
-export interface ReassignTask {
-  id: string;
-  title: string;
+export interface ReassignTask extends AssignTask {
   detail: string;
   deadline: string;
   overdue: boolean;
 }
 
-export function BulkReassign({ tasks, people, fromName }: { tasks: ReassignTask[]; people: { id: string; name: string }[]; fromName: string }) {
-  const router = useRouter();
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [assignee, setAssignee] = useState("");
-  const [note, setNote] = useState("");
-  const [msg, setMsg] = useState<ReassignState | null>(null);
-  const [pending, start] = useTransition();
-  const all = tasks.length > 0 && selected.size === tasks.length;
+/** The Team panel's list: tick tasks (or all of them), then choose the person in the Assign window. */
+export function BulkReassign({ tasks, emptyTitle }: { tasks: ReassignTask[]; emptyTitle: string }) {
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [assigning, setAssigning] = useState<AssignTask[] | null>(null);
+  const chosen = tasks.filter((t) => selected.has(t.id));
+  const all = tasks.length > 0 && chosen.length === tasks.length;
 
   const toggle = (id: string) =>
     setSelected((s) => {
@@ -32,16 +28,16 @@ export function BulkReassign({ tasks, people, fromName }: { tasks: ReassignTask[
       return next;
     });
 
-  if (tasks.length === 0) return <EmptyState title={`No open tasks for ${fromName}`} icon="🎉">Nothing to reassign.</EmptyState>;
+  if (tasks.length === 0) return <EmptyState title={emptyTitle} icon="🎉">Nothing to assign.</EmptyState>;
 
   return (
     <div className="space-y-3" data-testid="bulk-reassign">
-      <div className="flex items-center justify-between gap-3 px-5">
+      <div className="flex items-center justify-between gap-3 px-5 pt-3">
         <label className="flex items-center gap-2 text-[13px]">
           <input type="checkbox" checked={all} onChange={() => setSelected(all ? new Set() : new Set(tasks.map((t) => t.id)))} aria-label="Select all tasks" />
           Select all ({tasks.length})
         </label>
-        <span className="text-[12px] text-muted">{selected.size} selected</span>
+        <span className="text-[12px] text-muted">{chosen.length} selected</span>
       </div>
       <ul className="max-h-[420px] divide-y divide-divider overflow-y-auto border-y border-line">
         {tasks.map((t) => (
@@ -49,42 +45,18 @@ export function BulkReassign({ tasks, people, fromName }: { tasks: ReassignTask[
             <input type="checkbox" className="mt-1" checked={selected.has(t.id)} onChange={() => toggle(t.id)} aria-label={`Select ${t.title}`} />
             <div className="min-w-0 flex-1">
               <Link href={`/tasks/${t.id}`} className="block truncate text-[14px] font-medium hover:underline">{t.title}</Link>
-              <p className="text-[12px] text-muted">{t.detail}</p>
+              <p className="text-[12px] text-muted">{t.detail} <PriorityPill priority={t.priority} /></p>
             </div>
             <span className={t.overdue ? "shrink-0 text-[12px] font-medium text-red-fg" : "shrink-0 text-[12px] text-muted"}>{t.deadline}</span>
           </li>
         ))}
       </ul>
-      <div className="grid gap-3 px-5 pb-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
-        <Field label="Reassign to" htmlFor="reassign-to">
-          <Select id="reassign-to" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-            <option value="">Choose a person…</option>
-            {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </Select>
-        </Field>
-        <Field label="Note (optional)" htmlFor="reassign-note">
-          <Input id="reassign-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Priya is on leave" />
-        </Field>
-        <Button
-          type="button"
-          disabled={pending || selected.size === 0 || !assignee}
-          onClick={() =>
-            start(async () => {
-              const r = await reassignTasksAction({ taskIds: [...selected], assigneeId: assignee, note });
-              setMsg(r);
-              if (r.ok) {
-                setSelected(new Set());
-                setNote("");
-              }
-              router.refresh();
-            })
-          }
-        >
-          {pending ? "Reassigning…" : selected.size > 1 ? `Reassign ${selected.size} tasks` : "Reassign"}
+      <div className="flex justify-end px-5 pb-5">
+        <Button type="button" disabled={chosen.length === 0} onClick={() => setAssigning(chosen)}>
+          {chosen.length === 0 ? "Assign" : `Assign ${chosen.length} ${chosen.length === 1 ? "task" : "tasks"}`}
         </Button>
-        {msg?.error ? <div className="sm:col-span-3"><FormMessage tone="error">{msg.error}</FormMessage></div> : null}
-        {msg?.ok ? <div className="sm:col-span-3"><FormMessage tone="success">{msg.message}</FormMessage></div> : null}
       </div>
+      {assigning ? <AssignDialog tasks={assigning} onClose={() => setAssigning(null)} onAssigned={() => setSelected(new Set())} /> : null}
     </div>
   );
 }

@@ -20,6 +20,8 @@ const rowSchema = z.object({
   legal_deadline_source: z.string(),
   legal_deadline_rule_key: z.string().nullable(),
   expected_end: z.string().nullable(),
+  due_on: z.string().nullable(),
+  priority: z.enum(["normal", "high", "urgent"]),
   started_at: z.string(),
   last_update_at: z.string(),
   fta_query_reply_by: z.string().nullable(),
@@ -36,7 +38,7 @@ const rowSchema = z.object({
 });
 
 const SELECT =
-  "id, client_id, service_id, stage, status, assignee_id, reviewer_id, period_label, period_end, legal_deadline, legal_deadline_source, legal_deadline_rule_key, expected_end, started_at, last_update_at, fta_query_reply_by, filed_at, closed_at, " +
+  "id, client_id, service_id, stage, status, assignee_id, reviewer_id, period_label, period_end, legal_deadline, legal_deadline_source, legal_deadline_rule_key, expected_end, due_on, priority, started_at, last_update_at, fta_query_reply_by, filed_at, closed_at, " +
   "client:clients!tasks_client_id_fkey(legal_name, status), assignee:profiles!tasks_assignee_id_fkey(full_name), " +
   "service:services!tasks_service_id_fkey(code, short_name, tax, tracker:tracker_types(code, stages, expected_days, warn_day, escalate_day))";
 
@@ -89,6 +91,8 @@ export async function loadTaskRows(
       legal_deadline_source: r.legal_deadline_source,
       legal_deadline_rule_key: r.legal_deadline_rule_key,
       expected_end: r.expected_end,
+      due_on: r.due_on,
+      priority: r.priority,
       started_at: r.started_at,
       last_update_at: r.last_update_at,
       fta_query_reply_by: r.fta_query_reply_by,

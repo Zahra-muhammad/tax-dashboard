@@ -7,7 +7,7 @@
  * Each job runs in its own transaction.
  */
 import type { SqlClient } from "../db/sql";
-import { listHtml } from "../email/render";
+import { emailLayout, listHtml } from "../email/render";
 import { formatAed } from "../money";
 import { nextRetainerDate } from "../proposals/plan";
 import { addDays, daysBetween, formatDate, isoDate, type IsoDate } from "../tax-rules/dates";
@@ -211,20 +211,26 @@ const remindersJob: JobFn = async (sql, ctx, runDate, opts) => {
           await sql.query(`update public.clients set status = 'not_responding' where id = $1`, [t.client_id]);
           t.client_status = "not_responding";
           out.not_responding += 1;
-          if (t.owner_id) await notify(sql, t.owner_id, "client_not_responding", `${t.legal_name} is not responding`, `No documents after ${lastClientDay} days`, `/clients/${t.client_id}`);
+          // the account owner, and the Head of department (an escalation)
+          for (const who of new Set([...(t.owner_id ? [t.owner_id] : []), ...ctx.heads])) {
+            await notify(sql, who, "client_not_responding", `${t.legal_name} is not responding`, `No documents after ${lastClientDay} days`, `/clients/${t.client_id}`);
+          }
         }
       }
     }
 
+    // who looks after it: the assignee, or the client's account owner while nobody has it yet
+    const person = t.assignee_id ?? t.owner_id;
+
     // Staff: 14, 7 and 1 days before the deadline
-    if (t.legal_deadline && t.assignee_id) {
+    if (t.legal_deadline && person) {
       const deadline = isoDate(t.legal_deadline);
       const reached = staffDeadlineThresholdsReached(deadline, runDate, staffDays);
       const recorded = new Set(staffDays.filter((d) => keys.has(`staff_deadline:${t.id}:${deadline}:${d}`)));
       const { record, send } = newThresholds(reached, recorded, "min");
       for (const d of record) await recordReminder(sql, { taskId: t.id, audience: "staff", kind: `deadline_in_${d}`, runDate, dedupeKey: `staff_deadline:${t.id}:${deadline}:${d}` });
       if (send !== null) {
-        await notify(sql, t.assignee_id, "deadline_soon", `${t.legal_name}: ${service.shortName} due ${formatDate(deadline)}`, `${send} day${send === 1 ? "" : "s"} or less to go`, `/tasks/${t.id}`);
+        await notify(sql, person, "deadline_soon", `${t.legal_name}: ${service.shortName} due ${formatDate(deadline)}`, `${send} day${send === 1 ? "" : "s"} or less to go`, `/tasks/${t.id}`);
         out.staff_deadline += 1;
       }
     }
@@ -237,7 +243,8 @@ const remindersJob: JobFn = async (sql, ctx, runDate, opts) => {
       }
     }
 
-    // Head of department: overdue, or past the expected time
+    // Head of department: overdue, or past the expected time (the whole team's work).
+    // Overdue: the person who has the task is told too, once.
     const overdue = t.legal_deadline !== null && t.legal_deadline < runDate;
     const pastExpected = service.expectedDays !== null && runDate > addDays(started, service.expectedDays);
     for (const [flag, kind, key] of [
@@ -246,8 +253,8 @@ const remindersJob: JobFn = async (sql, ctx, runDate, opts) => {
     ] as const) {
       if (!flag) continue;
       if (await recordReminder(sql, { taskId: t.id, audience: "head", kind, runDate, dedupeKey: key })) {
-        for (const head of ctx.heads) {
-          await notify(sql, head, kind, `${kind === "overdue" ? "Overdue" : "Past expected time"}: ${t.legal_name}`, service.shortName, `/tasks/${t.id}`);
+        for (const who of new Set([...ctx.heads, ...(kind === "overdue" && person ? [person] : [])])) {
+          await notify(sql, who, kind, `${kind === "overdue" ? "Overdue" : "Past expected time"}: ${t.legal_name}`, service.shortName, `/tasks/${t.id}`);
         }
         out.head_alerts += 1;
       }
@@ -310,20 +317,34 @@ const renewalsJob: JobFn = async (sql, ctx, runDate, opts) => {
 };
 
 // ------------------------------------------------------------------ daily summary
-/** Optional morning email to staff who switched it on (Account page). */
+const SUMMARY_MAX = 20;
+
+/**
+ * The morning email, for staff who chose "daily summary email" for at least one type of
+ * notification (Your account → Notifications). It lists only the types they chose it for.
+ */
 const dailySummaryJob: JobFn = async (sql, ctx, runDate, opts) => {
-  const people = await sql.query<{ id: string; email: string; full_name: string }>(
-    `select id, email, full_name from public.profiles where daily_summary_email and active and archived_at is null`,
+  const people = await sql.query<{ id: string; email: string; full_name: string; types: string[] }>(
+    `select p.id, p.email, p.full_name, array_agg(s.type order by s.type) as types
+     from public.profiles p join public.notification_settings s on s.user_id = p.id
+     where s.delivery = 'daily' and p.active and p.archived_at is null
+     group by p.id, p.email, p.full_name`,
   );
   let sent = 0;
   for (const p of people.rows) {
+    // since the last summary (at most since yesterday morning), so nothing is listed twice
     const updates = await sql.query<{ title: string }>(
       `select title from public.notifications
-       where (user_id = $1 or user_id is null) and created_at >= ($2::date - 1)::timestamp at time zone 'Asia/Dubai' and archived_at is null
-       order by created_at desc limit 20`,
-      [p.id, runDate],
+       where (user_id = $1 or user_id is null) and type = any ($3::text[]) and archived_at is null
+         and created_at > greatest(
+           ($2::date - 1)::timestamp at time zone 'Asia/Dubai',
+           (select max(created_at) from public.email_outbox where template_key = 'daily_summary' and left(dedupe_key, 50) = 'daily_summary:' || $1::text)
+         )
+       order by created_at desc`,
+      [p.id, runDate, p.types],
     );
-    const due = await sql.query<{ client: string; service: string; deadline: string }>(
+    const shown = updates.rows.slice(0, SUMMARY_MAX);
+    const due = !p.types.includes("deadline") ? { rows: [] } : await sql.query<{ client: string; service: string; deadline: string }>(
       `select c.legal_name as client, s.short_name as service, t.legal_deadline::text as deadline
        from public.tasks t join public.clients c on c.id = t.client_id join public.services s on s.id = t.service_id
        where t.assignee_id = $1 and t.status in ('open', 'waiting_on_client', 'with_fta') and t.legal_deadline between $2::date and $2::date + 7
@@ -334,16 +355,16 @@ const dailySummaryJob: JobFn = async (sql, ctx, runDate, opts) => {
     const html = [
       `<p>Good morning ${escapeText(p.full_name.split(" ")[0] ?? "")},</p>`,
       due.rows.length ? `<p><strong>Due in the next 7 days</strong></p>${listHtml(due.rows.map((d) => `${d.client}: ${d.service} (${formatDate(isoDate(d.deadline))})`))}` : "",
-      updates.rows.length ? `<p><strong>Updates</strong></p>${listHtml(updates.rows.map((u) => u.title))}` : "",
+      shown.length ? `<p><strong>Updates</strong></p>${listHtml(shown.map((u) => u.title))}` : "",
+      updates.rows.length > shown.length ? `<p>and ${updates.rows.length - shown.length} more, on the Notifications page.</p>` : "",
     ].join("");
     const res = await sql.query<{ id: string }>(
       `insert into public.email_outbox (to_addresses, subject, html, template_key, status, dedupe_key)
        values (array[$1], $2, $3, 'daily_summary', $4, $5) on conflict (dedupe_key) do nothing returning id`,
-      [p.email, `Your FinApt Tax summary for ${formatDate(runDate)}`, html, opts.emailLive ? "queued" : "held", `daily_summary:${p.id}:${runDate}`],
+      [p.email, `Your FinApt Tax summary for ${formatDate(runDate)}`, emailLayout(html, { name: ctx.companyName }), opts.emailLive ? "queued" : "held", `daily_summary:${p.id}:${runDate}`],
     );
     if (res.rows.length) sent += 1;
   }
-  void ctx;
   return { summaries: sent };
 };
 

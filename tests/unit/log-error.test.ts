@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { friendlyError, parseSentryDsn } from "@/lib/log-error";
+import { createClient } from "@supabase/supabase-js";
+import { describe, expect, it, vi } from "vitest";
+import { friendlyError, logError, parseSentryDsn } from "@/lib/log-error";
 
 class DbError extends Error {
   constructor(message: string, readonly code: string) {
@@ -21,6 +22,25 @@ describe("friendly error messages", () => {
     expect(friendlyError(new DbError('duplicate key value violates unique constraint "clients_ct_trn_key"', "23505"))).toMatch(/already exists/);
     expect(friendlyError(new DbError('column "foo" does not exist', "42703"))).toMatch(/^Something went wrong/);
     expect(friendlyError("not an error")).toMatch(/^Something went wrong/);
+  });
+});
+
+describe("errors as Supabase really gives them back (plain objects, not Error)", () => {
+  const refusal = async (message: string, code: string) => {
+    const answer = async () => new Response(JSON.stringify({ message, code, details: null, hint: null }), { status: 400, headers: { "content-type": "application/json" } });
+    return (await createClient("http://127.0.0.1:9", "test", { global: { fetch: answer } }).rpc("anything")).error;
+  };
+  it("the person still sees the message our database wrote for them", async () => {
+    expect(await refusal("x", "22023")).not.toBeInstanceOf(Error);
+    expect(friendlyError(await refusal("Choose an active staff member.", "22023"))).toBe("Choose an active staff member.");
+    expect(friendlyError(await refusal('duplicate key value violates unique constraint "clients_ct_trn_key"', "23505"))).toMatch(/already exists/);
+    expect(friendlyError(await refusal("The schema must be one of the following: public", "PGRST106"))).toMatch(/^Something went wrong/);
+  });
+  it("the log says what happened, not “[object Object]”", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    logError(await refusal("Task not found.", "P0002"), { where: "test" });
+    expect(String(log.mock.calls[0]?.[0])).toContain("Task not found.");
+    log.mockRestore();
   });
 });
 

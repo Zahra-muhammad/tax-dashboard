@@ -70,8 +70,44 @@ test("import from Excel catches a duplicate TRN", async ({ page }) => {
   await page.getByRole("button", { name: "Preview" }).click();
   await expect(page.getByText(/already belongs to/)).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Import Copy Of Al Noor LLC" })).toBeDisabled();
-  await page.getByRole("button", { name: /Import 1 clients/ }).click();
-  await expect(page.getByText("1 clients imported.")).toBeVisible();
+  await page.getByRole("button", { name: "Import 1 client", exact: true }).click();
+  await expect(page.getByText(/1 client imported\./)).toBeVisible({ timeout: 30_000 });
+});
+
+test("bring in the company's data: the template, filled in, sets up the clients, repeats and open work", async ({ page }) => {
+  await logIn(page, "head");
+  await page.goto("/clients/import");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download the Excel template" }).click()]);
+  const wb = XLSX.readFile(await download.path());
+  expect(wb.SheetNames).toEqual(["Clients", "Open work", "How to fill this in", "Lists"]);
+
+  // fill the team's two sheets in, as a person would
+  const name = testName("Moved In LLC");
+  const fill = (sheet: string, rows: Record<string, string>[]) => {
+    const ws = wb.Sheets[sheet] as XLSX.WorkSheet;
+    const headers = (XLSX.utils.sheet_to_json<string[]>(ws, { header: 1 })[0] ?? []) as string[];
+    for (const key of rows.flatMap((r) => Object.keys(r))) expect(headers).toContain(key);
+    XLSX.utils.sheet_add_aoa(ws, rows.map((r) => headers.map((h) => r[h] ?? null)), { origin: -1 });
+  };
+  fill("Clients", [{ "Client name": name, "Client type": "Juridical person", "Tax treatment": "Standard", "Corporate Tax TRN": fakeTrn(), "Tax year": "JAN - DEC", "Account owner": "Priya Nair", Services: "CT-1.4" }]);
+  fill("Open work", [
+    { "Client name": name, Service: "CT-1.2", "Work status": "Open", "Legal deadline": "31/03/2030" },
+    { "Client name": name, Service: "CT-1.3", "Work status": "Finished" },
+  ]);
+  await page.getByLabel("Excel file").setInputFiles({ name: "our-clients.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer });
+  await page.getByRole("button", { name: "Read the file" }).click();
+  await page.getByRole("button", { name: "Preview" }).click();
+  await expect(page.getByText("New: 1")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Import 1 client", exact: true }).click();
+  await expect(page.getByText(/1 client imported\./)).toBeVisible({ timeout: 30_000 });
+
+  const db = testAdmin();
+  const { data: client } = await db.from("clients").select("id, owner:profiles!clients_owner_id_fkey(full_name)").eq("legal_name", name).single();
+  expect(client?.owner).toEqual({ full_name: "Priya Nair" });
+  const { data: repeats } = await db.from("recurrences").select("service:services(code)").eq("client_id", client?.id);
+  expect(repeats).toEqual([{ service: { code: "CT-1.4" } }]);
+  const { data: tasks } = await db.from("tasks").select("legal_deadline, service:services(code), assignee:profiles!tasks_assignee_id_fkey(full_name)").eq("client_id", client?.id);
+  expect(tasks).toEqual([{ legal_deadline: "2030-03-31", service: { code: "CT-1.2" }, assignee: { full_name: "Priya Nair" } }]);
 });
 
 test("export the client list to Excel", async ({ page }) => {

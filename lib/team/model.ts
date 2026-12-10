@@ -45,7 +45,8 @@ function hrefFor(q: Partial<TaskQuery> & { filter: TaskQuery["filter"] }): strin
   return `/tasks?${p.toString()}`;
 }
 
-function cells(rows: TaskRow[], assigneeId: string | null, ctx: FilterContext) {
+/** One person's counts, each with the list it opens. */
+export function cells(rows: TaskRow[], assigneeId: string | null, ctx: FilterContext) {
   const week = thisWeek(ctx.today);
   const cell = (q: Omit<TaskQuery, "assigneeId">): WorkloadCell => ({
     count: applyTaskQuery(rows, { ...q, assigneeId }, ctx).length,

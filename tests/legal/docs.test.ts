@@ -24,7 +24,7 @@ describe("the README", () => {
   });
 
   it("asks FinApt management where client data may be hosted (the Supabase region)", () => {
-    const questions = section(/\n## 7\. Questions for FinApt management/);
+    const questions = section(/\n## \d+\. Questions for FinApt management/);
     expect(questions).toMatch(/Hosting region/);
     expect(questions).toMatch(/Supabase project region/);
   });

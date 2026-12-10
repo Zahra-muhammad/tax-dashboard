@@ -141,6 +141,7 @@ Still to ask the tax team:
 - [ ] Link it and apply every migration: `npx supabase link`, then `npm run db:push`.
 - [ ] Keep the live keys in `.env.live.local`, never in `.env.local` (that one stays on the test project). In PowerShell, point a script at the live keys first: `$env:FINAPT_ENV_FILE = ".env.live.local"`, and afterwards `Remove-Item Env:FINAPT_ENV_FILE`.
 - [ ] **Mark it live:** with `FINAPT_ENV_FILE` set as above, `npm run project:mark-live` (type the project ref when asked). From then on, the seed, `seed:reset`, the test cleanup, the browser tests and the live security tests all refuse to run on it. `npm run project:check` then says "marked LIVE".
+- [ ] **Bring in the clients:** after the staff logins exist, Clients → Import from Excel (template on that page). Check the preview, import, then compare the number of clients with the Excel file.
 - [ ] **Turn on PITR backups**, and do one practice restore into a scratch project (README "Backups and restore").
 - [ ] Check the documents bucket is **private** (the migrations create it that way).
 

@@ -573,7 +573,7 @@ export function buildDashboard(input: DashboardInput): Dashboard {
         service_name: t.service_name,
         legal_deadline: t.legal_deadline,
         fta_query_reply_by: t.fta_query_reply_by,
-        expected_end: t.expected_end ?? null,
+        expected_end: t.due_on ?? t.expected_end ?? null,
         open: matchesFilter(t, "open", ctx),
       })),
       clients: input.clients.filter((c) => c.status !== "inactive"),

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isoDate } from "../tax-rules/dates";
 import { applyTaskQuery, type FilterContext, type TaskRow } from "../tasks/model";
 import { taskQueryFrom } from "../tasks/query-params";
+import { assignPeople, assignWarnings, isAssignable, LOTS_OVERDUE, toAssignTask } from "./assign";
 import { awaitingSignOff, buildWorkload, thisWeek } from "./model";
 import { buildMonthlyReport, isMonth, monthRange, reportSheets, shiftMonth } from "./report";
 
@@ -52,6 +53,36 @@ describe("workload per person", () => {
       const { query } = taskQueryFrom(Object.fromEntries(new URL(cell.href, "http://x").searchParams));
       expect(applyTaskQuery(rows, query, ctx).length, cell.href).toBe(cell.count);
     }
+  });
+
+  it("the Assign window shows the Team page's own numbers for every active person, also the ones with no work", () => {
+    const list = assignPeople(rows, [...people, { id: "x", full_name: "Former Person", role: "staff", active: false }], ctx);
+    expect(list).toEqual([
+      { id: "p1", name: "Priya Nair", role: "staff", open: 5, dueThisWeek: 2, overdue: 1 },
+      { id: "p2", name: "Yousef Saleh", role: "staff", open: 1, dueThisWeek: 0, overdue: 0 },
+      { id: "h", name: "Hamza Qureshi", role: "head", open: 0, dueThisWeek: 0, overdue: 0 },
+    ]);
+  });
+
+  it("warns before giving work to someone with a lot overdue, or a date after the legal deadline", () => {
+    const person = { id: "p1", name: "Priya Nair", role: "staff" as const, open: 9, dueThisWeek: 0, overdue: LOTS_OVERDUE };
+    const t = (legal_deadline: string | null) => toAssignTask(task({ legal_deadline }));
+    const warn = (p: typeof person | null, tasks: ReturnType<typeof t>[], dueOn: string | null) => assignWarnings({ person: p, tasks, dueOn, today: ctx.today });
+    expect(warn(person, [t(null)], null)).toEqual([`Priya Nair already has ${LOTS_OVERDUE} overdue tasks. Check they have time, or choose someone else.`]);
+    expect(warn({ ...person, overdue: LOTS_OVERDUE - 1 }, [t(null)], null)).toEqual([]);
+    expect(warn(null, [t("2026-11-30")], "2026-12-01")).toEqual(["The finish-by date is after the legal deadline (30 Nov 2026)."]);
+    expect(warn(null, [t("2026-11-30"), t("2026-12-20"), t(null)], "2026-12-01")).toEqual(["The finish-by date is after the legal deadline of 1 of these tasks (the first is 30 Nov 2026)."]);
+    expect(warn(null, [t("2026-11-30")], "2026-11-30")).toEqual([]); // on the day is fine
+    expect(warn(null, [t("2026-11-10")], "2026-12-01")).toEqual([]); // already passed: no date can meet it
+  });
+
+  it("only open work can be assigned; a type of work covers every tax", () => {
+    expect([task({}), task({ status: "with_fta" }), task({ status: "done" }), task({ status: "skipped" }), task({ filed_at: "2026-11-05T06:00:00Z" })].map(isAssignable)).toEqual([true, true, false, false, false]);
+    const list = [task({ tax: "CT", tracker_code: "registration" }), task({ tax: "VAT", tracker_code: "registration" }), task({})];
+    const { query } = taskQueryFrom({ service: "type:registration" });
+    expect(query).toMatchObject({ trackerCode: "registration", serviceId: null });
+    expect(applyTaskQuery(list, query, ctx).map((x) => x.tax)).toEqual(["CT", "VAT"]);
+    expect(taskQueryFrom({ service: "type:'; drop" }).query.trackerCode).toBeNull();
   });
 
   it("a week runs to Sunday", () => {

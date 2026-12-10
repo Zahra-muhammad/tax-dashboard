@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildDashboard } from "../../lib/dashboard/model";
 import { loadJobContext } from "../../lib/jobs/context";
+import { manualInvoice } from "../../lib/payments/manual";
 import { raiseState } from "../../lib/payments/status";
 import { buildAcceptPlan, type PaymentTerm, type PlanLine } from "../../lib/proposals/plan";
 import { dubaiToday, isoDate } from "../../lib/tax-rules/dates";
@@ -296,5 +297,30 @@ describe("every invoice is a complete UAE tax invoice, kept exactly as issued", 
       ["/payments/eleven", "Invoice still to raise after 11 days", "To raise"],
     ]);
     expect(slips.find((s) => s.href === "/payments/eleven")?.detail).toContain("Tax invoices are due within 14 days of supply.");
+  });
+});
+
+describe("an invoice made by hand, without a proposal", () => {
+  it("Staff make it, change it while it waits, and raise it with the next number; once issued it is final", async () => {
+    const made = manualInvoice({ client_id: clientId, task_id: "", description: "VAT advice, November", amount: "3,500", date_of_supply: today, raise_from: today }, 500, today);
+    if ("errors" in made) throw new Error(JSON.stringify(made.errors));
+    const r = made.row;
+    const inv = (
+      await actAs(db, staff, () =>
+        db.query<{ id: string; status: string; invoice_no: string | null }>(
+          `insert into public.invoices (client_id, task_id, description, trigger_event, date_of_supply, raise_from, vat_rate_bp, amount_fils, vat_fils, total_fils)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id, status, invoice_no`,
+          [r.client_id, r.task_id, r.description, r.trigger_event, r.date_of_supply, r.raise_from, r.vat_rate_bp, r.amount_fils, r.vat_fils, r.total_fils],
+        ),
+      )
+    ).rows[0];
+    expect(inv).toMatchObject({ status: "to_raise", invoice_no: null }); // no number until it is raised
+
+    await actAs(db, staff, () => db.query(`update public.invoices set amount_fils = 400000, vat_fils = 20000, total_fils = 420000 where id = $1`, [inv?.id]));
+    const last = async () => Number((await db.query<{ n: number }>(`select coalesce(max(split_part(invoice_no, '-', 4)::int), 0) as n from public.invoices`)).rows[0]?.n);
+    const before = await last();
+    const no = (await actAs(db, staff, () => db.query<{ no: string }>(`select public.raise_invoice($1) as no`, [inv?.id]))).rows[0]?.no ?? "";
+    expect(Number(no.split("-")[3])).toBe(before + 1);
+    expect(await refused(db.query(`update public.invoices set amount_fils = 1 where id = $1`, [inv?.id]))).toMatch(/credit note/);
   });
 });

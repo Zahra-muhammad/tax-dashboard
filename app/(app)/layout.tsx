@@ -3,8 +3,10 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { buildNav, ROLE_LABELS } from "@/lib/auth/permissions";
 import { getCurrentUser } from "@/lib/auth/session";
+import { assistantShown } from "@/lib/data/assistant";
 import { emailLive } from "@/lib/env";
 import { parseNavCounts } from "@/lib/nav-counts";
+import { bellCount } from "@/lib/notifications/data";
 import { createClient } from "@/lib/supabase/server";
 import { OPEN_TASK_STATUSES } from "@/lib/tasks";
 
@@ -16,7 +18,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   if (user.must_change_password) redirect("/reset-password?first=1");
 
   const supabase = await createClient();
-  const [openTasks, counts] = await Promise.all([
+  const [openTasks, counts, unread, assistant] = await Promise.all([
     supabase
       .from("tasks")
       .select("id", { count: "exact", head: true })
@@ -24,6 +26,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       .in("status", [...OPEN_TASK_STATUSES])
       .is("archived_at", null),
     supabase.rpc("sidebar_counts"),
+    bellCount(supabase),
+    assistantShown(supabase),
   ]);
 
   const nav = buildNav(user.role, {
@@ -32,7 +36,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     counts: parseNavCounts(counts.data),
   });
   return (
-    <AppShell nav={nav} role={user.role} userName={user.full_name} roleLabel={ROLE_LABELS[user.role]}>
+    <AppShell nav={nav} role={user.role} userName={user.full_name} roleLabel={ROLE_LABELS[user.role]} unread={unread} assistant={assistant}>
       {children}
     </AppShell>
   );

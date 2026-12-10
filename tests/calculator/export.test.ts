@@ -34,7 +34,8 @@ describe('Excel working paper', () => {
     const next = {
       ...ws,
       headline: { ...ws.headline, foreignTax: [{ country: 'Oman', income: 100_000, taxPaid: 1_000 }] },
-      answers: { ...ws.answers, 'professional fees': { supportEvidence: 'none' as const }, 'dividend income': { revenueTest: false, revenueTestReason: 'Exempt dividend' } },
+      // The VAT inside Office expenses could have been recovered, so it is added back (the tax then covers the whole credit).
+      answers: { ...ws.answers, 'office expenses::hidden-vat': { vatRecoverable: 'yes' as const }, 'professional fees': { supportEvidence: 'none' as const }, 'dividend income': { revenueTest: false, revenueTestReason: 'Exempt dividend' } },
     };
     const ev = evaluate(next);
     expect(ev.result.foreignTaxCredit.credit).toBe(1_000);

@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { signOut } from "@/app/login/actions";
+import { AssistantPanel } from "@/components/assistant/AssistantPanel";
 import { gsap, reducedMotion } from "@/components/motion/gsap";
 import { NavProgress } from "@/components/motion/NavProgress";
+import { BellButton, NotificationPanel } from "@/components/notifications/NotificationBell";
+import { useNotifications } from "@/components/notifications/useNotifications";
 import { cx } from "@/components/ui/basics";
 import { Icon, type IconName } from "@/components/ui/icons";
 import type { NavGroup, NavItem, NavLink, Role, TaxCode } from "@/lib/auth/permissions";
@@ -18,6 +21,10 @@ interface Props {
   role: Role;
   userName: string;
   roleLabel: string;
+  /** how many notifications are unread (the bell); left out in the preview, which has no bell */
+  unread?: number;
+  /** FinApt's own assistant (Settings → General switches it off) */
+  assistant?: boolean;
   /** Preview mode: a strip at the top, and "Log out" becomes a link to /setup. */
   preview?: ReactNode;
   children: ReactNode;
@@ -62,11 +69,13 @@ const IDLE = "text-frame-text hover:bg-frame-2 hover:text-frame-ink";
  * folds open with its five taxes) and the person in a small card at the bottom.
  * The pages sit in one light rounded panel to the right. On phones the menu is a
  * button at the top that opens the same menu.
+ * The bell (notifications) sits next to the logo; on phones, in the top bar. "Ask the
+ * assistant" opens its panel at the right, which stays open from page to page.
  * Menu order is the brief's: Dashboard, My Work, Calendar, Clients, Calculator,
  * Services (Corporate Tax, VAT, Transfer Pricing, E-invoicing, Pillar Two "On hold"),
  * then Proposals, Payments, Team, Settings, Outbox.
  */
-export function AppShell({ nav, role, userName, roleLabel, preview, children }: Props) {
+export function AppShell({ nav, role, userName, roleLabel, unread, assistant = false, preview, children }: Props) {
   // the preview strip is 30px tall; the menu and the panel sit below it
   const banner = Boolean(preview);
   const pathname = usePathname();
@@ -75,6 +84,13 @@ export function AppShell({ nav, role, userName, roleLabel, preview, children }: 
   const [servicesChoice, setServicesChoice] = useState<boolean | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const close = () => setMenuOpen(false);
+  const hasBell = unread !== undefined && !preview;
+  const notifications = useNotifications(unread ?? 0, hasBell);
+  const [bellOpen, setBellOpen] = useState(false);
+  const closeBell = useCallback(() => setBellOpen(false), []);
+  const hasAssistant = assistant && !preview;
+  // stays open from page to page (the shell isn't rebuilt when you move)
+  const [chatOpen, setChatOpen] = useState(false);
   // phones: the menu slides in from the left
   const sheetRef = useRef<HTMLDivElement>(null);
   const shadeRef = useRef<HTMLButtonElement>(null);
@@ -179,12 +195,18 @@ export function AppShell({ nav, role, userName, roleLabel, preview, children }: 
   // rendered twice: the laptop menu and the phone menu
   const sidebar = (where: "desk" | "phone") => (
     <nav aria-label="Main" className="flex h-full flex-col">
-      <Link href="/dashboard" onClick={close} className="flex items-center gap-2.5 px-5 pt-5 pb-1">
-        <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-[8px] bg-azure text-[13px] font-bold text-white">
-          F
-        </span>
-        <span className="text-[15px] font-semibold tracking-tight text-frame-ink">FinApt Tax</span>
-      </Link>
+      <div className="flex items-center justify-between gap-2 pt-5 pr-3 pb-1 pl-5">
+        <Link href="/dashboard" onClick={close} className="flex min-w-0 items-center gap-2.5">
+          <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-[8px] bg-azure text-[13px] font-bold text-white">
+            F
+          </span>
+          <span className="text-[15px] font-semibold tracking-tight text-frame-ink">FinApt Tax</span>
+        </Link>
+        {/* phones have it in the top bar */}
+        {hasBell && where === "desk" ? (
+          <BellButton unread={notifications.unread} open={bellOpen} onClick={() => setBellOpen((o) => !o)} className="size-8 rounded-[9px] bg-frame-2 ring-1 ring-frame-line" />
+        ) : null}
+      </div>
 
       {/* search anything: clients, TRNs, tasks, invoices, dates, pages… */}
       <button
@@ -204,6 +226,20 @@ export function AppShell({ nav, role, userName, roleLabel, preview, children }: 
           </kbd>
         ) : null}
       </button>
+
+      {/* phones have it in the top bar */}
+      {hasAssistant && where === "desk" ? (
+        <button
+          type="button"
+          onClick={() => setChatOpen((o) => !o)}
+          aria-expanded={chatOpen}
+          data-testid="assistant-open"
+          className="mx-3 mt-2 flex h-8 items-center gap-2 rounded-[9px] border border-frame-line bg-frame-2 px-2.5 text-left text-[12.5px] text-frame-text transition-colors hover:border-azure-light/40 hover:text-frame-ink"
+        >
+          <Icon name="chat" size={14} />
+          <span className="flex-1">Ask the assistant</span>
+        </button>
+      ) : null}
 
       <div aria-hidden className="mx-4 mt-4 border-t border-frame-line" />
 
@@ -269,15 +305,31 @@ export function AppShell({ nav, role, userName, roleLabel, preview, children }: 
               </span>
               <span className="text-[15px] font-semibold text-frame-ink">FinApt Tax</span>
             </Link>
-            <button
-              type="button"
-              onClick={() => setMenuOpen(true)}
-              aria-label="Open menu"
-              aria-expanded={menuOpen}
-              className="flex size-9 items-center justify-center rounded-[10px] bg-frame-2 text-frame-ink ring-1 ring-frame-line"
-            >
-              <Icon name="menu" />
-            </button>
+            <div className="flex items-center gap-2.5">
+              {hasAssistant ? (
+                <button
+                  type="button"
+                  onClick={() => setChatOpen((o) => !o)}
+                  aria-expanded={chatOpen}
+                  aria-label="Ask the assistant"
+                  className="flex size-9 items-center justify-center rounded-[10px] bg-frame-2 text-frame-text ring-1 ring-frame-line"
+                >
+                  <Icon name="chat" size={17} />
+                </button>
+              ) : null}
+              {hasBell ? (
+                <BellButton unread={notifications.unread} open={bellOpen} onClick={() => setBellOpen((o) => !o)} className="size-9 rounded-[10px] bg-frame-2 ring-1 ring-frame-line" />
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setMenuOpen(true)}
+                aria-label="Open menu"
+                aria-expanded={menuOpen}
+                className="flex size-9 items-center justify-center rounded-[10px] bg-frame-2 text-frame-ink ring-1 ring-frame-line"
+              >
+                <Icon name="menu" />
+              </button>
+            </div>
           </header>
 
           {/* the pages: one light rounded panel. On laptops it fills the screen and stays
@@ -297,6 +349,10 @@ export function AppShell({ nav, role, userName, roleLabel, preview, children }: 
           </main>
         </div>
       </div>
+
+      {chatOpen && hasAssistant ? <AssistantPanel onClose={() => setChatOpen(false)} /> : null}
+
+      {bellOpen && hasBell ? <NotificationPanel data={notifications} role={role} onClose={closeBell} /> : null}
 
       {searchOpen ? <SearchPalette onClose={() => setSearchOpen(false)} pages={pages} pagesOnly={Boolean(preview)} /> : null}
 

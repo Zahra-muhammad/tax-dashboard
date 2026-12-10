@@ -20,6 +20,7 @@ export default async function SettingsLayout({ children }: { children: ReactNode
           { href: "/settings/bundles", label: "Bundles" },
           { href: "/settings/jobs", label: "Daily jobs" },
           { href: "/settings/audit", label: "Audit log" },
+          { href: "/settings/assistant", label: "Assistant log" },
         ]
       : [
           { href: "/settings/rules", label: "Tax rules to confirm" },

@@ -3,18 +3,23 @@
 import { renderToBuffer } from "@react-pdf/renderer";
 import { createElement } from "react";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
 import { loadInvoice } from "@/lib/data/invoices";
+import { rowsOf } from "@/lib/data/must";
+import { loadTaxRules } from "@/lib/data/rules";
 import { DOCUMENT_BUCKET } from "@/lib/documents";
 import { queueClientEmail } from "@/lib/email/queue";
 import { fmtDate } from "@/lib/format";
 import { friendlyError, logError } from "@/lib/log-error";
 import { formatAed, parseAedToFils, vatHalfUp } from "@/lib/money";
+import { manualInvoice, type ManualInvoiceErrors } from "@/lib/payments/manual";
 import { invoiceDocument } from "@/lib/pdf/invoice-doc";
 import { TaxInvoicePdf } from "@/lib/pdf/TaxInvoicePdf";
 import { createClient } from "@/lib/supabase/server";
-import { isIsoDate } from "@/lib/tax-rules/dates";
+import { dubaiToday, isIsoDate } from "@/lib/tax-rules/dates";
+import { intValue, ruleInForce } from "@/lib/tax-rules/rules";
 
 export interface PayState {
   ok?: boolean;
@@ -142,4 +147,82 @@ export async function einvoiceFeeReceivedAction(formData: FormData): Promise<voi
     .eq("id", id);
   if (error) throw new Error(friendlyError(error));
   revalidatePath("/payments");
+}
+
+export interface InvoiceFormState {
+  error?: string;
+  fieldErrors?: ManualInvoiceErrors;
+}
+
+/** The VAT rate in force today, from the tax rules (never a number in code). */
+async function vatRateToday(supabase: Awaited<ReturnType<typeof createClient>>): Promise<number | null> {
+  const rule = ruleInForce(await loadTaxRules(supabase), "vat.rate.standard", dubaiToday());
+  return rule ? intValue(rule, "basis_points") : null;
+}
+
+/**
+ * Saves an invoice a person makes themselves (new, or a change before it is raised). It is
+ * not a tax invoice yet: it gets its number only with "Raise invoice", on the page this opens.
+ */
+export async function saveManualInvoiceAction(_prev: InvoiceFormState, formData: FormData): Promise<InvoiceFormState> {
+  await getCurrentUser();
+  const id = z.uuid().nullable().safeParse(formData.get("id") || null);
+  if (!id.success) return { error: "This invoice can't be found." };
+  const supabase = await createClient();
+  const rate = await vatRateToday(supabase);
+  if (rate === null) return { error: "No VAT rate is in force today. Ask the Admin to check the tax rules." };
+  const made = manualInvoice(Object.fromEntries(formData), rate, dubaiToday());
+  if ("errors" in made) return { fieldErrors: made.errors };
+  const row = made.row;
+
+  if (row.task_id) {
+    const { data: task, error } = await supabase.from("tasks").select("client_id").eq("id", row.task_id).maybeSingle();
+    if (error) return { error: friendlyError(error) };
+    if (!task || task.client_id !== row.client_id) return { fieldErrors: { task_id: "This work belongs to another client. Choose it again." } };
+  }
+
+  let savedId = id.data;
+  if (savedId) {
+    // only while it is still one made by hand and not raised (the same test the Edit button uses)
+    const { data, error } = await supabase.from("invoices").update(row).eq("id", savedId).eq("status", "to_raise").eq("trigger_event", "manual").is("proposal_id", null).select("id");
+    if (error) return { error: friendlyError(error) };
+    if (!data?.length) return { error: "This invoice can't be changed any more: it has been raised, or it follows a proposal." };
+  } else {
+    const { data, error } = await supabase.from("invoices").insert(row).select("id").single();
+    if (error || !data) {
+      logError(error, { where: "create invoice" });
+      return { error: friendlyError(error) };
+    }
+    savedId = String(data.id);
+  }
+  revalidatePath("/payments");
+  revalidatePath(`/clients/${row.client_id}`);
+  redirect(`/payments/${savedId}?saved=1`);
+}
+
+export interface InvoiceContext {
+  tasks: { id: string; label: string; billed: boolean }[];
+  /** not raised yet: shown so the same work isn't invoiced twice */
+  waiting: { id: string; description: string; total: string }[];
+}
+
+/** For the New invoice form: the client's work, and the invoices already waiting to be raised. */
+export async function invoiceContextAction(clientId: string): Promise<InvoiceContext> {
+  await getCurrentUser();
+  const id = z.uuid().parse(clientId);
+  const supabase = await createClient();
+  const [tasks, invoices] = await Promise.all([
+    supabase.from("tasks").select("id, period_label, service:services(code, short_name)").eq("client_id", id).is("archived_at", null).order("created_at", { ascending: false }).limit(200),
+    supabase.from("invoices").select("id, description, total_fils, status, task_id").eq("client_id", id).is("archived_at", null),
+  ]);
+  const billed = new Set(rowsOf(invoices).flatMap((i) => (i.task_id && i.status !== "no_charge" ? [String(i.task_id)] : [])));
+  return {
+    tasks: rowsOf(tasks).map((t) => {
+      const s = (Array.isArray(t.service) ? t.service[0] : t.service) as { code: string; short_name: string } | null;
+      return { id: String(t.id), label: [s ? `${s.code} ${s.short_name}` : "Task", t.period_label].filter(Boolean).join(" · "), billed: billed.has(String(t.id)) };
+    }),
+    waiting: rowsOf(invoices)
+      .filter((i) => i.status === "to_raise")
+      .map((i) => ({ id: String(i.id), description: String(i.description), total: formatAed(Number(i.total_fils)) })),
+  };
 }

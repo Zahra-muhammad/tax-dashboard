@@ -36,7 +36,7 @@ export default async function ServicePage({ params, searchParams }: PageProps<"/
   const sp = await searchParams;
   const info = TAXES[tax];
   if (!info) notFound();
-  await getCurrentUser();
+  const user = await getCurrentUser();
 
   if (tax === "pillar-two") {
     return (
@@ -116,7 +116,7 @@ export default async function ServicePage({ params, searchParams }: PageProps<"/
                 }
                 action={<span className="text-[13px] text-muted">{s.tasks.length}</span>}
               />
-              <TaskTable tasks={s.tasks} today={ctx.today} unconfirmed={unconfirmed} emptyTitle="Nothing here" />
+              <TaskTable tasks={s.tasks} today={ctx.today} unconfirmed={unconfirmed} emptyTitle="Nothing here" assign={user.role === "staff" ? "no" : "row"} />
             </Card>
           ))}
         </div>

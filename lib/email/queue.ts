@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DOCUMENT_BUCKET } from "@/lib/documents";
 import { emailLive } from "@/lib/env";
@@ -79,9 +80,12 @@ export async function queueClientEmail(supabase: SupabaseClient, input: QueueInp
   if (emailLive()) {
     // Send straight away instead of waiting for the daily job. Getting the
     // sender's client checks again, in the database, that the caller is staff.
-    void adminClientForRoles(["admin", "head", "staff"])
-      .then(sendQueuedNow)
-      .catch((e: unknown) => logError(e, { where: "send queued emails now" }));
+    // after(): the server stays up until it's done, and nobody waits for it.
+    after(() =>
+      adminClientForRoles(["admin", "head", "staff"])
+        .then(sendQueuedNow)
+        .catch((e: unknown) => logError(e, { where: "send queued emails now" })),
+    );
   }
   return { queued: true, outboxId: id };
 }

@@ -4,7 +4,7 @@ import { TaskFilters } from "@/components/tasks/TaskFilters";
 import { TaskTable } from "@/components/tasks/TaskTable";
 import { ButtonLink, Card, PageHeader } from "@/components/ui/basics";
 import { getCurrentUser } from "@/lib/auth/session";
-import { serviceOptions, staffOptions } from "@/lib/data/lookups";
+import { serviceOptions, staffOptions, workTypeOptions } from "@/lib/data/lookups";
 import { filterContext, loadTaskRows, unconfirmedRuleKeys } from "@/lib/data/tasks";
 import { createClient } from "@/lib/supabase/server";
 import { boardGroups } from "@/lib/tasks/board";
@@ -22,7 +22,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
   const mine = sp.mine === "1" || user.role === "staff" ? user.id : undefined;
   const { query, params } = taskQueryFrom(sp, { assigneeId: mine ?? null });
   const supabase = await createClient();
-  const [rows, ctx, unconfirmed, services, staff] = await Promise.all([loadTaskRows(supabase), filterContext(supabase), unconfirmedRuleKeys(supabase), serviceOptions(), staffOptions()]);
+  const [rows, ctx, unconfirmed, services, staff, types] = await Promise.all([loadTaskRows(supabase), filterContext(supabase), unconfirmedRuleKeys(supabase), serviceOptions(), staffOptions(), workTypeOptions()]);
   const tasks = applyTaskQuery(rows, query, ctx);
   // "Done but not billed": the list shows its total too, the figure the dashboard opens it from
   const unbilled = query.filter === "done_unbilled" ? tasks.reduce((s, t) => s + t.unbilled_fils, 0) : null;
@@ -44,9 +44,9 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
         }
         actions={<ButtonLink href="/tasks/new" variant="primary">New task</ButtonLink>}
       />
-      <TaskFilters basePath="/tasks" params={params} services={services} assignees={user.role === "staff" ? undefined : staff} />
+      <TaskFilters basePath="/tasks" params={params} services={services} types={types} assignees={user.role === "staff" ? undefined : staff} />
       <Card className={params.view === "board" ? "p-4" : undefined}>
-        {params.view === "board" ? <TaskBoard groups={boardGroups(tasks, ctx.today)} /> : <TaskTable tasks={tasks} today={ctx.today} unconfirmed={unconfirmed} />}
+        {params.view === "board" ? <TaskBoard groups={boardGroups(tasks, ctx.today)} /> : <TaskTable tasks={tasks} today={ctx.today} unconfirmed={unconfirmed} assign={user.role === "staff" ? "no" : "select"} />}
       </Card>
     </>
   );

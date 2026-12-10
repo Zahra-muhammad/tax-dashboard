@@ -5,11 +5,16 @@
  * `context`.
  */
 export function logError(error: unknown, context: Record<string, string | number | boolean | null> = {}): void {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = messageOf(error) || String(error);
   const stack = error instanceof Error ? error.stack : undefined;
   console.error(JSON.stringify({ level: "error", message, ...context, stack }));
   const dsn = typeof process !== "undefined" ? process.env.SENTRY_DSN : undefined;
   if (dsn) void sendToSentry(dsn, message, stack, context);
+}
+
+/** Supabase gives its errors back as plain objects ({ message, code }), not as Error. */
+function messageOf(error: unknown): string {
+  return error !== null && typeof error === "object" && "message" in error && typeof error.message === "string" ? error.message : "";
 }
 
 /** Sentry's DSN: https://<key>@<host>/<project id>  →  where to send, and the key. */
@@ -53,12 +58,12 @@ const HUMAN_START = /^(Only |You |A |An |This |Records |Payments |Credit notes |
 
 /** A plain message for the person using the app; details stay in the log. */
 export function friendlyError(error: unknown): string {
-  const message = error instanceof Error ? error.message : "";
+  const message = messageOf(error);
   const code = error !== null && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : "";
   if (/row-level security|permission denied/i.test(message)) return "You don't have permission to do this.";
   if (/duplicate key/i.test(message)) return "This already exists. Check for a record with the same number or TRN.";
   if (/violates check constraint/i.test(message)) return "Some details aren't allowed. Check the form and try again.";
   // messages written for people in our database rules are safe to show
-  if (message && !TECHNICAL.test(message) && (HUMAN_CODES.has(code) || HUMAN_START.test(message))) return message;
+  if (message && !TECHNICAL.test(message) && !code.startsWith("PGRST") && (HUMAN_CODES.has(code) || HUMAN_START.test(message))) return message;
   return "Something went wrong. Please try again, and tell the Admin if it keeps happening.";
 }

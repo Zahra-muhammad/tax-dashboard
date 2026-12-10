@@ -15,7 +15,8 @@ export interface OutboxMessage {
 }
 
 export interface Transport {
-  send(msg: { from: string; replyTo?: string; to: string[]; cc: string[]; subject: string; html: string; attachments?: { filename: string; content: Buffer }[] }): Promise<{ error?: string }>;
+  /** `id`: the outbox row. Sent along so the same email can't go out twice if two servers send at once. */
+  send(msg: { id: string; from: string; replyTo?: string; to: string[]; cc: string[]; subject: string; html: string; attachments?: { filename: string; content: Buffer }[] }): Promise<{ error?: string }>;
 }
 
 /**
@@ -45,6 +46,7 @@ export async function deliverQueued(store: OutboxStore, transport: Transport, op
       continue;
     }
     const result = await transport.send({
+      id: msg.id,
       from: opts.from,
       replyTo: opts.replyTo || undefined,
       to: msg.to_addresses,
@@ -70,15 +72,18 @@ export function resendTransport(apiKey: string): Transport {
     async send(msg) {
       const { Resend } = await import("resend");
       const resend = new Resend(apiKey);
-      const { error } = await resend.emails.send({
-        from: msg.from,
-        replyTo: msg.replyTo,
-        to: msg.to,
-        cc: msg.cc.length ? msg.cc : undefined,
-        subject: msg.subject,
-        html: msg.html,
-        attachments: msg.attachments?.length ? msg.attachments : undefined,
-      });
+      const { error } = await resend.emails.send(
+        {
+          from: msg.from,
+          replyTo: msg.replyTo,
+          to: msg.to,
+          cc: msg.cc.length ? msg.cc : undefined,
+          subject: msg.subject,
+          html: msg.html,
+          attachments: msg.attachments?.length ? msg.attachments : undefined,
+        },
+        { idempotencyKey: `outbox-${msg.id}` },
+      );
       return error ? { error: error.message } : {};
     },
   };

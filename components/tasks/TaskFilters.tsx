@@ -12,6 +12,7 @@ export function TaskFilters({
   basePath,
   params,
   services,
+  types,
   assignees,
   showTax = true,
   showView = true,
@@ -19,6 +20,8 @@ export function TaskFilters({
   basePath: string;
   params: Record<string, string>;
   services: Option[];
+  /** types of work ("All Registration work"), listed above the single services */
+  types?: Option[];
   assignees?: Option[];
   showTax?: boolean;
   showView?: boolean;
@@ -53,11 +56,22 @@ export function TaskFilters({
         )}
         <Select name="service" defaultValue={params.service ?? ""} aria-label="Service">
           <option value="">Any service</option>
-          {services.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
+          {types?.length ? (
+            <optgroup label="Type of work">
+              {types.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
+          <optgroup label="One service">
+            {services.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </optgroup>
         </Select>
         {assignees ? (
           <Select name="assignee" defaultValue={params.assignee ?? ""} aria-label="Assignee">

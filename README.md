@@ -114,6 +114,8 @@ Keep tests and demos away from real clients with **two separate Supabase project
 
 `npm run seed` creates 5 logins, 40 fake clients, tasks across every tracker and stage, 8 proposals, invoices in every status, payments and 2 e-invoicing engagements. The app shows no banner for it (by choice): remove it from the terminal when you're done. `npm run seed:reset` removes the demo rows and logins, the browser tests' `[TEST]` data (with everything attached to it, and its uploaded files), and nothing else. If any real record points at them (for example a real client owned by a demo login), it removes nothing and lists those records: give them to a real staff member, then run it again. `npm run seed:reset:check` shows what it would remove, without changing anything.
 
+**Bringing in the company's own clients.** Clients → Import from Excel. Download the template (or upload the team's own tracker as it is), check the preview, then import: clients, account owners, repeating returns and open work are set up in one go. Create the staff logins first, so account owners can be matched by name. Old invoices are not imported, because invoice numbers must have no gaps: write what is still owed in the Notes column. Real client data belongs in the project marked `live`, never in the test project.
+
 | Role | Email | Password |
 |---|---|---|
 | Admin | sara.malik@demo.finapt.test | `FinApt-Demo-2026!` (or `DEMO_PASSWORD` in `.env.local`) |
@@ -144,6 +146,7 @@ The `.test` addresses can never receive email.
 | `npm run project:check` | Shows whether the project in `.env.local` is marked test or live (section 1.3) |
 | `npm run project:mark-test` / `project:mark-live` | Marks the project once as test (finapt-tax-test) or live. Browser tests, live security tests, seed and seed:reset only run on test |
 | `npm run jobs:run` | Runs the daily job now (or `npm run jobs:run -- 2027-01-01` to run it as if it were that date). Needs `JOBS_DB_URL` (section 5). |
+| `npm run assistant:index` | Reads the assistant's guide (`docs/assistant-guide`), the go-live checklist, the tax rules and the services into its search table. Run it after you change a guide file, a tax rule or a service (section 6) |
 | `npm run test:bundle` | After `npm run build`: checks that no secret (service role key, database passwords, Resend key, cron secret) is in the files the browser downloads |
 | `npm run legal:check` | Goes through section 5A rule by rule, the calculator's own numbers, and the brief's section 9 quality rules, and writes [docs/LEGAL_CHECK.md](docs/LEGAL_CHECK.md): rule, code, tests, pass/fail. Run it after `npm run test:e2e`, so the browser tests in section 9 come from that run |
 
@@ -220,7 +223,54 @@ Vercel Cron (`vercel.json`) calls `/api/cron/daily` at 02:00 UTC (06:00 in Dubai
 
 Each job writes one `job_runs` row per day, and every reminder and email has a unique key, so running the job twice on the same day creates nothing new. The Admin can see the runs, and run the job by hand, in Settings → Daily jobs.
 
-## 6. How the data is protected
+## 6. Notifications and the assistant
+
+### Notifications
+
+The bell shows what is new for you: work assigned, deadlines 14, 7 and 1 days away, overdue work, client documents, approvals, proposals answered and tax rule changes. It updates by itself (Supabase Realtime). Each person chooses per type, in Account → Notifications: off, in the app, in the app + the daily summary email, or an email straight away. The database applies these choices, so no part of the app can skip them. Emails follow `EMAIL_LIVE` (section 4).
+
+### The assistant
+
+"Ask the assistant" opens a panel on every page. It finds and assigns work, creates a task, reminds a colleague, and explains how the app works. **No outside AI service is used, and no data leaves our server.**
+
+- **It can do only what you can do.** It runs as the logged-in person through the same functions and database rules as the screens. Staff can't assign other people's work through it either.
+- **Nothing changes without Confirm.** Every change is shown on a card first. Typing "yes" is not enough. Afterwards there is an Undo button.
+- **It never** files, sends to clients, deletes, or changes tax rules or fees. It explains how to do it and links to the page.
+- **It never makes things up.** Every explanation shows its source. Tax rules are read from Settings → Tax rules at that moment and shown word for word. If nothing fits, it says "I don't know – please ask the tax team."
+- **The log:** Settings → Assistant log (Admin) has every question, what it understood and what was confirmed, with filters for "Didn't understand" and "Didn't know". The audit log and a task's History say "via the assistant".
+- **On or off:** Settings → General → Assistant (Admin).
+
+**The guide** is in [docs/assistant-guide](docs/assistant-guide): one file per page, in simple English. Edit the files, then run `npm run assistant:index`. While nothing is indexed, the app reads the files directly.
+
+### Its own model (optional)
+
+Without a model the assistant understands set commands ("assign registration work to Priya", "what's overdue") and finds answers by their words. With a small open-source model on **your own** computer or server, it also understands free sentences and finds answers by meaning. If the model is off, slow or broken, the assistant carries on without it.
+
+| Model | What for | Download | Needs |
+|---|---|---|---|
+| `qwen3.5:4b` (the default) | understanding sentences | about 3.3 GB | a computer with 16 GB of memory (about 8 GB free). No graphics card needed |
+| `qwen3.5:9b` | the same, a little better | about 6.6 GB | 32 GB of memory, or a graphics card with 8 GB or more |
+| `nomic-embed-text` | finding the right part of the guide | about 0.3 GB | very little |
+
+To try it on Windows:
+
+1. Download and run the installer from [ollama.com/download](https://ollama.com/download). Ollama then runs in the background (a small icon near the clock).
+2. In PowerShell:
+   ```powershell
+   ollama pull qwen3.5:4b
+   ollama pull nomic-embed-text
+   ```
+3. Add this line to `.env.local`:
+   ```
+   OLLAMA_URL=http://127.0.0.1:11434
+   ```
+4. Run `npm run assistant:index`, then restart `npm run dev`. Ask something in your own words; Settings → Assistant log then shows "with the local model".
+
+Without a graphics card an answer can take several seconds. The first one is the slowest, because the model has to load.
+
+**The site on Vercel can't reach a model on your own computer.** There the assistant works without a model. To use one in the live app, run the app and Ollama on the same FinApt server or private network. Never open Ollama's port to the internet: it has no password.
+
+## 7. How the data is protected
 
 - **Database rules.** Row Level Security is on for every table, and roles are enforced in the database as well as the screens. Read the policies in one file: [supabase/migrations/20261121000600_triggers_rls.sql](supabase/migrations/20261121000600_triggers_rls.sql).
 - **Nothing is deleted.** Records are archived instead. Issued invoices are read-only; corrections use a credit note.
@@ -228,7 +278,7 @@ Each job writes one `job_runs` row per day, and every reminder and email has a u
 - **Keys and roles.** The service role key is server-only, and you can't get it without a check ([lib/supabase/admin.ts](lib/supabase/admin.ts)). The daily job runs as the limited `finapt_jobs` role, never as the database owner ([20261126000200_jobs_role.sql](supabase/migrations/20261126000200_jobs_role.sql)).
 - **Identity numbers.** Emirates ID and passport numbers sit in a separate, locked table. Lists show them masked (`784-****-****-12`), and every time someone opens the full number it is logged.
 - **Documents.** Client documents live in a **private** storage bucket and open only through links that expire after 10 minutes.
-- **Logins.** Login is rate-limited (5 failed tries per 15 minutes), passwords must be strong, idle sessions end after 8 hours, and two-step login is offered to the Admin and the Head.
+- **Logins.** Login is rate-limited (5 failed tries per 15 minutes), passwords need at least 8 characters, idle sessions end after 8 hours, and two-step login is offered to the Admin and the Head.
 - **Calculators.** The CT & VAT calculator (moved in from `calculator/`) only suggests; staff decide.
   - Every change from its suggestion (a category, an input VAT treatment, a repeated invoice counted, a figure typed by hand) needs a reason, or Save is refused. The database refuses it too.
   - Each Save is a new version, worked out again on the server from the saved workspace (the browser's own figures are never trusted). Every version and line is in the audit log.
@@ -248,7 +298,7 @@ Each job writes one `job_runs` row per day, and every reminder and email has a u
 - **Your own copy:** also keep a regular export with `pg_dump`, using the Session pooler connection string.
 - **Retention:** records are never deleted automatically. CT records must be kept 7 years, and longer while a refund or audit is open.
 
-## 7. Questions for FinApt management
+## 8. Questions for FinApt management
 
 Everything that must happen before real clients go in (tax team, management and technical) is in [GO_LIVE_CHECKLIST.md](GO_LIVE_CHECKLIST.md).
 
@@ -256,7 +306,7 @@ Everything that must happen before real clients go in (tax team, management and 
 2. **Backups.** Should production use the paid Supabase plan with point-in-time recovery?
 3. **Settings only FinApt can fill in:** FinApt's address and TRN (printed on every tax invoice: no invoice can be raised until both are in Settings → General), the minimum fee that needs approval, invoice payment days, proposal validity, and the default fee and wording per service.
 
-## 8. Where things are
+## 9. Where things are
 
 ```
 app/                 pages (app/(app)/... = logged-in area)
@@ -267,7 +317,10 @@ lib/calculator/      the CT & VAT calculator: engine/ (copied unchanged from cal
                      versions, working papers
 components/calculator/  the calculator's screens ('use client'), with its stylesheet scoped under .calc
 lib/jobs/            the daily job (planners are pure; the runner writes to the database)
-lib/team/            workload, approvals and the monthly report
+lib/team/            workload, approvals, assigning work and the monthly report
+lib/notifications/   what people hear about, and how
+lib/assistant/       our own assistant: commands, matching, the guide, the optional local model
+docs/assistant-guide/  what the assistant explains: one file per page, yours to edit
 lib/                 money (fils), masking, permissions, emails, PDFs, Supabase clients
 supabase/migrations/ database: tables, security rules, reference data (services, checklists, tax rules)
 scripts/             seed, seed:reset, create-admin, db:push, jobs:run, legal:check

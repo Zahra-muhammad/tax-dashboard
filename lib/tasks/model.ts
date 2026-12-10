@@ -34,6 +34,9 @@ export interface TaskRow {
   legal_deadline_rule_key: string | null;
   /** the target end from the tracker type (shown as an internal review date) */
   expected_end?: string | null;
+  /** FinApt's own finish-by date, set when the work was assigned (never the legal deadline) */
+  due_on?: string | null;
+  priority?: "normal" | "high" | "urgent";
   started_at: string;
   last_update_at: string;
   fta_query_reply_by: string | null;
@@ -139,6 +142,8 @@ export interface TaskQuery {
   filter: TaskFilter;
   tax?: TaxCode | null;
   serviceId?: string | null;
+  /** one type of work across the taxes, e.g. "registration" (CT and VAT registrations) */
+  trackerCode?: string | null;
   clientId?: string | null;
   assigneeId?: string | null;
   /** only tasks nobody is assigned to (the Team page's "Not assigned" row) */
@@ -154,6 +159,7 @@ export function applyTaskQuery(rows: TaskRow[], query: TaskQuery, ctx: FilterCon
     .filter((t) => matchesFilter(t, query.filter, ctx))
     .filter((t) => !query.tax || t.tax === query.tax)
     .filter((t) => !query.serviceId || t.service_id === query.serviceId)
+    .filter((t) => !query.trackerCode || t.tracker_code === query.trackerCode)
     .filter((t) => !query.clientId || t.client_id === query.clientId)
     .filter((t) => !query.assigneeId || t.assignee_id === query.assigneeId)
     .filter((t) => !query.unassigned || !t.assignee_id)

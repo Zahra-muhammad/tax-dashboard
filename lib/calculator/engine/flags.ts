@@ -32,6 +32,8 @@ export interface ReviewContext {
   pbtRef?: CellRef;
   /** Net of the counted lines in the sales register, used for RV-03 when there are no filed VAT returns. */
   salesRegisterRevenue?: number;
+  /** FinApt change: the "profit before tax" found in the files is really the profit after corporate tax. */
+  profitNamedPbtIsAfterTax?: boolean;
 }
 
 function mk(id: string, subject: string, level: Flag['level'], message: string, action: string, extra: Partial<Flag> = {}): Flag {
@@ -265,11 +267,13 @@ export function reviewFlags(input: ComputeInput, result: ComputeResult, ctx: Rev
   const taxLines = plLines.filter((l) => l.category === 'below_pbt');
   const profitExclTax = -sum(plLines.filter((l) => l.category !== 'below_pbt').map((l) => l.balance));
   const profitInclTax = -sum(plLines.map((l) => l.balance));
-  if (plLines.length && taxLines.length && Math.abs(profitInclTax - result.pbt) <= 1 && Math.abs(profitExclTax - result.pbt) > 1) {
-    rv08.push(`corporate or deferred tax ${aed(sum(taxLines.map((l) => l.balance)))} deducted above PBT`);
+  // FinApt change: when the profit figure turned out to be after corporate tax, the tax was added back (compute.ts).
+  const taxAddedBack = result.startsAfterTax && !!ctx.profitNamedPbtIsAfterTax;
+  if (plLines.length && taxLines.length && (taxAddedBack || (Math.abs(profitInclTax - result.pbt) <= 1 && Math.abs(profitExclTax - result.pbt) > 1))) {
+    rv08.push(`corporate or deferred tax ${aed(sum(taxLines.map((l) => l.balance)))} deducted above PBT${taxAddedBack ? ' (added back in the working)' : ''}`);
   }
   if (rv08.length) {
-    out.push(mk('RV-08', 'above-pbt', 'MEDIUM', `Found in the P&L above PBT: ${rv08.join('; ')}.`, 'Check each is handled: VAT (AB-07), penalties (AB-06), taxes are not deductible.'));
+    out.push(mk('RV-08', 'above-pbt', 'MEDIUM', `Found in the P&L above PBT: ${rv08.join('; ')}.`, 'Check each is handled: VAT that cannot be recovered follows its expense (AB-07), penalties (AB-06), corporate tax is not deductible.'));
   }
   if (plLines.length > 0 && Math.abs(profitExclTax - result.pbt) > 1 && Math.abs(profitInclTax - result.pbt) > 1) {
     out.push(

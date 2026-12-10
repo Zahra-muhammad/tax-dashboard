@@ -15,6 +15,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import * as XLSX from "xlsx";
 import { logIn, supabaseConfigured } from "./helpers";
 import { createTestClient, testAdmin } from "./test-data";
+import { TB_ROWS, tbWorkbook } from "../tests/calculator/fixtures/tb-vat-tax-lines";
 
 test.skip(!supabaseConfigured, "Supabase is not configured in .env.local");
 
@@ -45,6 +46,58 @@ function usdTrialBalance(): string {
   writeFileSync(file, XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
   return file;
 }
+
+/** The demo trial balance with VAT and tax accounts in it (and, if asked, a VAT summary sheet). */
+function taxLinesTrialBalance(name: string, options: { unclear?: boolean } = {}): string {
+  const rows = options.unclear
+    ? // one money column, all positive: nobody can tell debit from credit
+      [["Demo Gulf Trading LLC"], ["Accounts"], [], ["Code", "Account", "AED"], ...TB_ROWS.slice(4).map((r) => [r[0] ?? null, r[1] ?? null, Number(r[2] ?? r[3])])]
+    : TB_ROWS;
+  const wb = tbWorkbook(rows as typeof TB_ROWS, options.unclear ? "Accounts" : undefined);
+  const file = join(mkdtempSync(join(tmpdir(), "finapt-calc-")), name);
+  writeFileSync(file, XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+  return file;
+}
+
+test.describe("a trial balance with VAT and tax accounts (demo figures)", () => {
+  test.beforeEach(async ({ page }) => {
+    await logIn(page, "staff1");
+  });
+
+  test("Corporate tax AED 33,120: only entertainment and corporate tax are added back, the VAT lines show “no CT effect”, and Change opens the line", async ({ page }) => {
+    await quickCalculator(page);
+    await upload(page, [taxLinesTrialBalance("tb-tax-lines.xlsx")]);
+    await expect(taxFigure(page)).toHaveText("AED 33,120", { timeout: 20_000 });
+    const working = page.locator("#computation");
+    await expect(working.getByText("Profit after corporate tax")).toBeVisible();
+    await expect(working.getByText(/^Corporate Tax expense – not deductible — Corporate tax expense/)).toBeVisible();
+    const nothing = page.getByTestId("no-effect-lines");
+    await expect(nothing.getByText("Balance sheet – no CT effect")).toHaveCount(4);
+    await expect(nothing.getByText("Non-recoverable VAT – part of the expense, deductible")).toBeVisible();
+    await expect(nothing.getByText("Excise tax – business cost, deductible")).toBeVisible();
+
+    await working.getByRole("button", { name: "Change how Client entertainment is treated" }).click();
+    await expect(page.getByLabel("Category for Client entertainment")).toBeFocused();
+  });
+
+  test("the same file in the VAT calculator is never read as VAT: it says so and links to Corporate tax", async ({ page }) => {
+    await quickCalculator(page, "vat");
+    await upload(page, [taxLinesTrialBalance("tb-tax-lines.xlsx")]);
+    const note = page.getByTestId("wrong-calculator");
+    await expect(note).toContainText("it is for Corporate Tax, not VAT", { timeout: 20_000 });
+    await expect(note.getByRole("link", { name: "Open the Corporate tax calculator" })).toHaveAttribute("href", "/calculator/ct");
+  });
+
+  test("a file that isn't clear: asks “trial balance or VAT register?” and reads nothing until answered", async ({ page }) => {
+    await quickCalculator(page);
+    await upload(page, [taxLinesTrialBalance("accounts.xlsx", { unclear: true })]);
+    const ask = page.getByTestId("which-type");
+    await expect(ask).toContainText("Is this a trial balance (Corporate Tax) or a VAT register?", { timeout: 20_000 });
+    await ask.getByRole("button", { name: "VAT register" }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(page.getByText(/You chose “VAT”, but this file has none/)).toBeVisible();
+  });
+});
 
 test.describe("the results stay the same after the move (quick calculator)", () => {
   test.beforeEach(async ({ page }) => {

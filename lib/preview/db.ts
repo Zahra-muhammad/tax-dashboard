@@ -64,7 +64,8 @@ async function build(today: IsoDate): Promise<PreviewDb> {
   // Never in a production build: this branch (and PGlite) is left out there.
   if (process.env.NODE_ENV === "production") throw new Error("Preview mode is for `npm run dev` only.");
   const { PGlite } = await import("@electric-sql/pglite");
-  const db = new PGlite();
+  const { vector } = await import("@electric-sql/pglite-pgvector");
+  const db = new PGlite({ extensions: { vector } });
   const root = process.cwd();
 
   // The small stand-in for Supabase's own tables (auth.users etc.) that the db tests use too.

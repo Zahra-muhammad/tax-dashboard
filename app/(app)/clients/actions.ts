@@ -8,6 +8,7 @@ import { clientFormSchema, contactSchema, toClientRecord, type ClientForm } from
 import { getCurrentUser } from "@/lib/auth/session";
 import { loadPlanContext } from "@/lib/data/client-plan";
 import { friendlyError, logError } from "@/lib/log-error";
+import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { createClient } from "@/lib/supabase/server";
 import { isIsoDate, isoDate } from "@/lib/tax-rules/dates";
 
@@ -129,6 +130,7 @@ export async function createClientAction(_prev: ClientFormState, formData: FormD
       logError(error, { where: "create client with plan" });
       return { error: error?.message.includes("duplicate key") ? duplicateMessage : friendlyError(error) };
     }
+    emailNotificationsSoon();
     revalidatePath("/clients");
     revalidatePath("/my-work");
     return { clientId: saved.client_id, next: `/clients/${saved.client_id}?created=1&plan_tasks=${saved.tasks.length}&plan_repeats=${saved.repeats}` };

@@ -22,6 +22,14 @@ export async function clientOptions(): Promise<Option[]> {
   return (data ?? []).map((c) => ({ value: String(c.id), label: String(c.legal_name) }));
 }
 
+/** Types of work (the trackers): "Registration" is the CT and the VAT registrations together. The value works as a "service" filter. */
+export async function workTypeOptions(): Promise<Option[]> {
+  const supabase = await createClient();
+  const { data, error: readError } = await supabase.from("tracker_types").select("code, name").is("archived_at", null).order("name");
+  if (readError) throw readError; // never show "nothing" because a read failed
+  return (data ?? []).map((t) => ({ value: `type:${String(t.code)}`, label: `All ${String(t.name)} work` }));
+}
+
 /** Enabled services (optionally for one tax), for pickers. */
 export async function serviceOptions(tax?: string): Promise<(Option & { tax: string; code: string })[]> {
   const supabase = await createClient();

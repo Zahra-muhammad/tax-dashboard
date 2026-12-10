@@ -285,7 +285,7 @@ describe('spec tests 10–14: regimes and special rules', () => {
 });
 
 describe('cautious mode and other rules', () => {
-  it('cautious mode only affects unsplit entertainment and VAT; connected persons and mixed use add nothing until answered', () => {
+  it('cautious mode only affects unsplit entertainment; VAT, connected persons and mixed use add nothing until answered', () => {
     const ent = exp('entertainment_unsplit', 10_000);
     const car = exp('mixed_use', 8_000);
     const vat = exp('vat_expensed', 1_000);
@@ -293,8 +293,10 @@ describe('cautious mode and other rules', () => {
     const lines = [ent, car, vat, cp];
     const on = compute({ pbt: 1_000_000, lines, cautious: true });
     const off = compute({ pbt: 1_000_000, lines, cautious: false });
-    expect(on.totalAddBacks).toBe(5_000 + 1_000);
+    // FinApt change (10 Dec 2026): VAT is never added back just because it says "VAT", also in cautious mode. Asked, not assumed.
+    expect(on.totalAddBacks).toBe(5_000);
     expect(off.totalAddBacks).toBe(0);
+    expect(compute({ pbt: 1_000_000, lines: [vat], answers: { [vat.key]: { vatRecoverable: 'yes' } } }).totalAddBacks).toBe(1_000);
     expect(on.flags.filter((f) => f.level === 'MEDIUM').length).toBe(3);
     const high = on.flags.filter((f) => f.level === 'HIGH');
     expect(high).toHaveLength(1);

@@ -6,6 +6,7 @@ import { requireArea } from "@/lib/auth/session";
 import type { JobResult } from "@/lib/jobs/daily";
 import { runJobsNow } from "@/lib/jobs/run";
 import { logError } from "@/lib/log-error";
+import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { dubaiToday, isIsoDate, isoDate } from "@/lib/tax-rules/dates";
 
 export interface RunJobsState {
@@ -24,6 +25,7 @@ export async function runJobsAction(_prev: RunJobsState, formData: FormData): Pr
   const raw = parsed.data;
   try {
     const results = await runJobsNow(raw ? isoDate(raw) : dubaiToday());
+    emailNotificationsSoon();
     revalidatePath("/settings/jobs");
     return { results };
   } catch (error) {

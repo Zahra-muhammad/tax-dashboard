@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { removeMfa } from "./actions";
-import { toggleDailySummaryAction } from "../dashboard/actions";
 import { MfaSetup } from "@/components/account/MfaSetup";
+import { NotificationSettings } from "@/components/account/NotificationSettings";
 import { Button, ButtonLink, Card, CardHeader, PageHeader, Pill } from "@/components/ui/basics";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
 import { getCurrentUser } from "@/lib/auth/session";
+import { rowsOf } from "@/lib/data/must";
+import { emailLive } from "@/lib/env";
+import type { Delivery, NotificationType } from "@/lib/notifications/types";
 import { createClient } from "@/lib/supabase/server";
 import { canUseTwoStepLogin } from "@/lib/auth/permissions";
 
@@ -16,8 +19,8 @@ export default async function AccountPage() {
   const { data: factors } = await supabase.auth.mfa.listFactors();
   const verified = (factors?.totp ?? []).filter((f) => f.status === "verified");
   const canUseMfa = canUseTwoStepLogin(user.role);
-  const { data: prefs } = await supabase.from("profiles").select("daily_summary_email").eq("id", user.id).single();
-  const dailySummary = prefs?.daily_summary_email === true;
+  const chosen = rowsOf(await supabase.from("notification_settings").select("type, delivery").eq("user_id", user.id));
+  const current = Object.fromEntries(chosen.map((s) => [String(s.type), String(s.delivery)])) as Partial<Record<NotificationType, Delivery>>;
 
   return (
     <>
@@ -31,13 +34,9 @@ export default async function AccountPage() {
           </div>
         </Card>
 
-        <Card>
-          <CardHeader title="Daily summary email" subtitle="A short email each morning with your deadlines for the week and your updates." />
-          <form action={toggleDailySummaryAction} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-            <input type="hidden" name="on" value={dailySummary ? "false" : "true"} />
-            <p className="text-[13px] text-muted">{dailySummary ? "On" : "Off"}</p>
-            <Button type="submit" variant="secondary">{dailySummary ? "Turn off" : "Turn on"}</Button>
-          </form>
+        <Card id="notifications" className="scroll-mt-4">
+          <CardHeader title="Notifications" subtitle="What you want to hear about, and how. Only you can see and change this." />
+          <NotificationSettings current={current} emailsOff={!emailLive()} />
         </Card>
 
         {canUseMfa ? (

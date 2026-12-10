@@ -1,8 +1,8 @@
 'use client';
 
-import { Fragment, useMemo, useState, type ReactElement } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { automaticCategories } from '@/lib/calculator/edits';
-import { openQuestions } from '@/lib/calculator/engine/classify';
+import { openQuestions, saysNonRecoverable } from '@/lib/calculator/engine/classify';
 import type { Category, ClassifiedLine, LineAnswer, ParticipationAnswers, SubLine, Tri, Workspace } from '@/lib/calculator/engine/types';
 import { CATEGORIES, CATEGORY_MAP, EVIDENCE_LABELS } from '@/lib/calculator/engine/types';
 import type { Evaluation } from '@/lib/calculator/engine/workspace';
@@ -21,8 +21,31 @@ function effectText(v: number | undefined): string {
   return v ? num(v, Number.isInteger(v) ? 0 : 2) : '–';
 }
 
+/** FinApt: "Change" beside an add-back in the working opens that line here. */
+const SHOW_LINE = 'calc:show-line';
+export function showAccountLine(key: string) {
+  window.dispatchEvent(new CustomEvent(SHOW_LINE, { detail: key }));
+}
+
 export function Accounts({ ws, ev, update }: { ws: Workspace; ev: Evaluation; update: Update }) {
   const [tab, setTab] = useState<Tab>('pl');
+
+  useEffect(() => {
+    const onShow = (e: Event) => {
+      const key = (e as CustomEvent<string>).detail;
+      setTab('all'); // the line can be in any list
+      // after the list has drawn the line
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const row = [...document.querySelectorAll<HTMLElement>('[data-line-key]')].find((el) => el.dataset.lineKey === key);
+          row?.scrollIntoView({ block: 'center' });
+          (row?.querySelector<HTMLElement>('select') ?? row?.nextElementSibling?.querySelector<HTMLElement>('select, input'))?.focus({ preventScroll: true });
+        }),
+      );
+    };
+    window.addEventListener(SHOW_LINE, onShow);
+    return () => window.removeEventListener(SHOW_LINE, onShow);
+  }, []);
 
   const setAnswer = (key: string, patch: Partial<LineAnswer>) =>
     update((w) => ({ ...w, answers: { ...w.answers, [key]: { ...w.answers[key], ...patch } } }));
@@ -43,7 +66,7 @@ export function Accounts({ ws, ev, update }: { ws: Workspace; ev: Evaluation; up
     return ev.classified.map((line) => {
       const subs = subsBy.get(line.key) ?? [];
       const open =
-        openQuestions(line.category, ws.answers[line.key], line.evidence, line.relatedParty).length > 0 || subs.some((s) => openQuestions(s.category, ws.answers[s.key]).length > 0);
+        openQuestions(line.category, ws.answers[line.key], line.evidence, line.relatedParty, line.account).length > 0 || subs.some((s) => openQuestions(s.category, ws.answers[s.key], undefined, undefined, s.label).length > 0);
       return { line, subs, open };
     });
   }, [ev.classified, ev.subLines, ws.answers]);
@@ -97,8 +120,8 @@ export function Accounts({ ws, ev, update }: { ws: Workspace; ev: Evaluation; up
             </label>
             <span>
               {ws.cautious
-                ? 'Cautious mode is on: unsplit entertainment counts as client entertainment, and VAT of unknown recoverability is added back. Other open questions add nothing until answered; their flags stay open.'
-                : 'Cautious mode is off: unsplit entertainment and VAT of unknown recoverability add nothing until answered. Flags are still raised.'}
+                ? 'Cautious mode is on: unsplit entertainment counts as client entertainment. Other open questions add nothing until answered; their flags stay open.'
+                : 'Cautious mode is off: unsplit entertainment adds nothing until answered. Flags are still raised.'}
             </span>
           </div>
           {sugCount > 0 && sug && (
@@ -134,7 +157,7 @@ export function Accounts({ ws, ev, update }: { ws: Workspace; ev: Evaluation; up
                     <Fragment key={line.key}>
                       <LineRows
                         line={line}
-                        open={open && openQuestions(line.category, ws.answers[line.key], line.evidence, line.relatedParty).length > 0}
+                        open={open && openQuestions(line.category, ws.answers[line.key], line.evidence, line.relatedParty, line.account).length > 0}
                         mapped={!!ws.mappings[line.key]}
                         automatic={autoCat.get(line.key)}
                         answer={ws.answers[line.key]}
@@ -193,7 +216,7 @@ function LineRows(props: {
   const info = CATEGORY_MAP[line.category];
   return (
     <>
-      <tr className={`acc-row ${props.open ? 'open' : ''}`} data-testid="acc-line">
+      <tr className={`acc-row ${props.open ? 'open' : ''}`} data-testid="acc-line" data-line-key={line.key}>
         <td className="c-row" title={`Sheet ${line.sheet}, row ${line.row}`}>
           {line.row}
         </td>
@@ -258,10 +281,10 @@ function LineRows(props: {
 
 function SubRows(props: { sub: SubLine; answer?: LineAnswer; effect?: number; ev: Evaluation; ws: Workspace; onAnswer: (p: Partial<LineAnswer>) => void }) {
   const { sub } = props;
-  const open = openQuestions(sub.category, props.answer).length > 0;
+  const open = openQuestions(sub.category, props.answer, undefined, undefined, sub.label).length > 0;
   return (
     <>
-      <tr className={`acc-row sub ${open ? 'open' : ''}`}>
+      <tr className={`acc-row sub ${open ? 'open' : ''}`} data-line-key={sub.key}>
         <td className="c-row" aria-label="Sub-line">
           ↳
         </td>
@@ -320,7 +343,7 @@ function Questions(props: {
   onAnswer: (p: Partial<LineAnswer>) => void;
 }) {
   const a = props.answer ?? {};
-  const qs = openQuestions(props.category, props.answer, props.evidence, props.relatedParty);
+  const qs = openQuestions(props.category, props.answer, props.evidence, props.relatedParty, props.account);
   const set = props.onAnswer;
   const p: ParticipationAnswers = a.participation ?? {};
   const setP = (patch: Partial<ParticipationAnswers>) => set({ participation: { ...p, ...patch } });
@@ -338,7 +361,7 @@ function Questions(props: {
       );
       break;
     case 'vat_expensed':
-      fields.push(<Field key="v" label="Could this VAT have been recovered?" need={!a.vatRecoverable || a.vatRecoverable === 'unknown'}>{(id) => <TriSelect id={id} value={a.vatRecoverable} onChange={(v) => set({ vatRecoverable: v })} />}</Field>);
+      fields.push(<Field key="v" label="Could this VAT have been recovered?" need={(!a.vatRecoverable || a.vatRecoverable === 'unknown') && !saysNonRecoverable(props.account)}>{(id) => <TriSelect id={id} value={a.vatRecoverable} onChange={(v) => set({ vatRecoverable: v })} />}</Field>);
       break;
     case 'penalty_review':
       fields.push(

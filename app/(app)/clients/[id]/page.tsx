@@ -12,6 +12,8 @@ import { ActivityList, BigNumbers, OnboardingTimeline, StatusBox, WhatChanged } 
 import { ClientCalculations, type ReturnWithoutCalc } from "@/components/clients/ClientCalculations";
 import { ClientCrumbs, ClientIdentity, ClientTabs, isClientTab } from "@/components/clients/ClientProfileHeader";
 import { ServiceStatusList } from "@/components/clients/ClientServices";
+import { AssignButton } from "@/components/tasks/AssignDialog";
+import { PriorityPill } from "@/components/tasks/PriorityPill";
 import { Icon } from "@/components/ui/icons";
 import { Button, ButtonLink, Card, CardHeader, EmptyState, Pill, TaxDot } from "@/components/ui/basics";
 import { FormMessage } from "@/components/ui/form";
@@ -27,6 +29,7 @@ import { daysBetween, dubaiToday, isIsoDate, type IsoDate } from "@/lib/tax-rule
 import { lastReminderDay } from "@/lib/dashboard/model";
 import { loadClientOverview, type ClientOverview } from "@/lib/data/client-overview";
 import { OPEN_TASK_STATUSES } from "@/lib/tasks";
+import { isAssignable, type AssignTask } from "@/lib/team/assign";
 import { rowsOf } from "@/lib/data/must";
 
 export const metadata: Metadata = { title: "Client" };
@@ -70,6 +73,9 @@ const taskSchema = z.object({
   filed_at: z.string().nullable(),
   closed_at: z.string().nullable(),
   last_update_at: z.string(),
+  assignee_id: z.string().nullable(),
+  due_on: z.string().nullable(),
+  priority: z.enum(["normal", "high", "urgent"]),
   service: z.object({
     id: z.string(),
     code: z.string(),
@@ -146,7 +152,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
     supabase
       .from("tasks")
       .select(
-        "id, stage, status, period_label, legal_deadline, created_at, filed_at, closed_at, last_update_at, service:services!tasks_service_id_fkey(id, code, short_name, tax, tracker:tracker_types(stages)), assignee:profiles!tasks_assignee_id_fkey(full_name)",
+        "id, stage, status, period_label, legal_deadline, created_at, filed_at, closed_at, last_update_at, assignee_id, due_on, priority, service:services!tasks_service_id_fkey(id, code, short_name, tax, tracker:tracker_types(stages)), assignee:profiles!tasks_assignee_id_fkey(full_name)",
       )
       .eq("client_id", id)
       .is("archived_at", null)
@@ -187,6 +193,18 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
 
   const fye =
     client.financial_year_end_month && client.financial_year_end_day ? `${client.financial_year_end_day} ${MONTHS[client.financial_year_end_month - 1]}` : "—";
+  // the Head and the Admin assign this client's open work from here
+  const assignable: AssignTask[] =
+    user.role === "staff"
+      ? []
+      : taskRows.filter(isAssignable).map((t) => ({
+          id: t.id,
+          title: [t.service.short_name, t.period_label].filter(Boolean).join(" · "),
+          assigneeId: t.assignee_id,
+          legalDeadline: t.legal_deadline,
+          dueOn: t.due_on,
+          priority: t.priority,
+        }));
   const calcReturns = calcRows.map((c) => `${c.task_id}:${c.type}`);
   const returnsWithoutCalc = taskRows.filter(
     (t) => CALC_SERVICES.has(t.service.code) && (OPEN_TASK_STATUSES as readonly string[]).includes(t.status) && !calcReturns.includes(`${t.id}:${t.service.tax === "VAT" ? "vat" : "ct"}`),
@@ -226,6 +244,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
             </ButtonLink>
             <ButtonLink href={`/tasks/new?client=${id}`}>New task</ButtonLink>
             <ButtonLink href={`/proposals/new?client=${id}`}>New proposal</ButtonLink>
+            {assignable.length ? <AssignButton tasks={assignable} label="Assign work" /> : null}
             <ButtonLink href={`/clients/${id}?tab=communication#log-contact`} variant="primary">
               <Icon name="phone" size={15} />
               Log contact
@@ -244,7 +263,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
       {tab === "overview" ? (
         <OverviewTab overview={overview} client={client} fye={fye} today={today} members={rowsOf(members).map((m) => ({ id: String(m.id), name: String(m.legal_name) }))} contacts={rowsOf(contacts)} services={services} canArchive={user.role !== "staff"} />
       ) : null}
-      {tab === "services" ? <ServicesTab tasks={taskRows} services={services} clientId={id} today={today} /> : null}
+      {tab === "services" ? <ServicesTab tasks={taskRows} services={services} clientId={id} today={today} assignable={assignable} /> : null}
       {tab === "calculations" ? <CalculationsTab rows={calcRows} tasks={taskRows} clientId={id} /> : null}
       {tab === "documents" ? <DocumentsTab clientId={id} today={today} canArchive={user.role !== "staff"} /> : null}
       {tab === "communication" ? <CommunicationTab clientId={id} /> : null}
@@ -366,7 +385,8 @@ async function OverviewTab({
 }
 
 /** All the client's work, one card per service (its status on top), newest first inside. */
-function ServicesTab({ tasks, services, clientId, today }: { tasks: z.infer<typeof taskSchema>[]; services: ServiceStatus[]; clientId: string; today: IsoDate }) {
+function ServicesTab({ tasks, services, clientId, today, assignable }: { tasks: z.infer<typeof taskSchema>[]; services: ServiceStatus[]; clientId: string; today: IsoDate; assignable: AssignTask[] }) {
+  const canAssign = new Map(assignable.map((t) => [t.id, t]));
   if (tasks.length === 0) {
     return <Card><EmptyState title="No work for this client yet"><Link className="underline" href={`/tasks/new?client=${clientId}`}>Create a task</Link> or build a proposal.</EmptyState></Card>;
   }
@@ -393,12 +413,18 @@ function ServicesTab({ tasks, services, clientId, today }: { tasks: z.infer<type
                   {list.map((t) => {
                     const open = (OPEN_TASK_STATUSES as readonly string[]).includes(t.status);
                     const days = open && t.legal_deadline && isIsoDate(t.legal_deadline) ? daysBetween(today, t.legal_deadline) : null;
+                    const assignTask = canAssign.get(t.id);
                     return (
                       <tr key={t.id} className="border-b border-line last:border-0 hover:bg-hover/50">
                         <td className="px-5 py-2.5"><Link href={`/tasks/${t.id}`} className="font-medium hover:underline">{t.period_label ? <><span className="sr-only">{s.name} · </span>{t.period_label}</> : s.name}</Link></td>
                         <td className="px-3 py-2.5"><Pill tone={open ? "grey" : "green"}>{t.stage}</Pill></td>
-                        <td className="px-3 py-2.5 text-[13px]">{t.assignee?.full_name ?? "—"}</td>
-                        <td className="px-5 py-2.5 text-[13px]"><span className="flex items-center gap-2">{fmtDate(t.legal_deadline)}{days !== null && days < 0 ? <Pill tone="red">Overdue</Pill> : null}</span></td>
+                        <td className="px-3 py-2.5 text-[13px]">
+                          <span className="flex flex-wrap items-baseline gap-x-2">
+                            {t.assignee?.full_name ?? "—"}
+                            {assignTask ? <AssignButton tasks={[assignTask]} look="link" name={assignTask.title} /> : null}
+                          </span>
+                        </td>
+                        <td className="px-5 py-2.5 text-[13px]"><span className="flex items-center gap-2">{fmtDate(t.legal_deadline)}{days !== null && days < 0 ? <Pill tone="red">Overdue</Pill> : null}{open ? <PriorityPill priority={t.priority} /> : null}</span>{open && t.due_on ? <span className="block text-[12px] text-muted">Finish by {fmtDate(t.due_on)}</span> : null}</td>
                       </tr>
                     );
                   })}
@@ -546,7 +572,7 @@ async function FeesTab({ clientId }: { clientId: string }) {
         )}
       </Card>
       <Card>
-        <CardHeader title="Invoices" />
+        <CardHeader title="Invoices" action={<Link href={`/payments/new?client=${clientId}`} className="text-[13px] font-medium text-azure-strong hover:underline">New invoice</Link>} />
         {rowsOf(invoices).length === 0 ? <EmptyState title="No invoices yet" /> : (
           <ul className="divide-y divide-divider">
             {rowsOf(invoices).map((i) => (
@@ -571,5 +597,5 @@ async function HistoryTab({ clientId }: { clientId: string }) {
     ...r,
     user_name: r.user_id ? (names.get(r.user_id) ?? "Former staff member") : null,
   }));
-  return <Card><CardHeader title="History" subtitle="Every change to this client, its contacts, documents and ID numbers, including who viewed the full ID numbers." /><HistoryList rows={rows} showEntity /></Card>;
+  return <Card><CardHeader title="History" subtitle="Every change to this client, its contacts, documents and ID numbers, including who viewed the full ID numbers." /><HistoryList rows={rows} showEntity names={names} /></Card>;
 }

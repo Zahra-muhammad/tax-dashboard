@@ -65,7 +65,7 @@ export function clientReport(ws: Workspace, ev: Evaluation): Uint8Array {
   }
   const body: (string | { content: string; styles: object })[][] = [];
   const bold = (s: string) => ({ content: pdfText(s), styles: { fontStyle: 'bold' } });
-  body.push([bold('1'), bold(`Profit before tax`), bold(money(r.pbt))]);
+  body.push([bold('1'), bold(r.startsAfterTax ? 'Profit after corporate tax' : 'Profit before tax'), bold(money(r.startProfit))]);
   body.push([bold('2'), bold('Add-backs'), bold(money(r.totalAddBacks))]);
   for (const [rule, g] of byRule) body.push(['', pdfText(`${rule}  ${g.label}`), money(g.amount)]);
   body.push([bold('3'), bold('Exempt income and other deductions'), bold(money(-r.totalDeductions))]);
@@ -92,6 +92,21 @@ export function clientReport(ws: Workspace, ev: Evaluation): Uint8Array {
     margin: { left: M, right: M },
   });
   y = vatOnly ? y : lastY(doc, y) + 16;
+
+  // FinApt change: the VAT and tax lines that change nothing, with the reason.
+  if (!vatOnly && r.noEffect.length) {
+    autoTable(doc, {
+      startY: y,
+      head: [['VAT and tax lines with no effect', 'Balance AED', 'Why']],
+      body: r.noEffect.map((l) => [pdfText(l.account), `${money(Math.abs(l.balance))} ${l.balance >= 0 ? 'Dr' : 'Cr'}`, pdfText(l.reason)]),
+      theme: 'grid',
+      styles: { fontSize: 8, cellPadding: 3 },
+      headStyles: { fillColor: [11, 107, 102] },
+      columnStyles: { 1: { halign: 'right', cellWidth: 90 } },
+      margin: { left: M, right: M },
+    });
+    y = lastY(doc, y) + 16;
+  }
 
   if (ev.vat.hasData) {
     const v = ev.vat;
@@ -208,6 +223,7 @@ function ruleTitle(rule: string, fallback: string): string {
     'AB-13': 'Interest above the limit',
     'AB-14': 'No invoice or support',
     'Step 3': 'Realisation basis',
+    'Art. 33': 'Corporate Tax expense - not deductible',
   };
   return titles[rule] ?? fallback;
 }

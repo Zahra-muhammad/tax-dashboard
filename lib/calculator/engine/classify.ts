@@ -47,6 +47,36 @@ const NEVER_BS = /\b(interest|finance (costs?|charges?)|profit on|charges?)\b/;
 /** …unless it also says something only a balance-sheet account says ("Interest receivable", "Accrued interest"). */
 const BS_ONLY = /\b(receivables?|payables?|accrued|accruals?|prepaid|prepayments?|deferred)\b/;
 
+// ───────────────────────── VAT, corporate tax and excise words (FinApt change, 10 Dec 2026) ─────────────────────────
+
+/** VAT the business cannot get back: it is part of the cost of what was bought. */
+const NON_RECOVERABLE = /\b(non ?recoverable|irrecoverable|unrecoverable|not recoverable|non ?claimable|not claimed|blocked|disallowed)\b/;
+const VAT_WORDS = /\b(vat|value added tax|input tax)\b/;
+/** The name is about something else that only mentions VAT ("VAT consultancy fees", "Sales excl. VAT", "VAT penalty"). */
+const VAT_OTHER =
+  /\b(expens\w*|costs?|written off|write offs?|penalt\w*|fines?|fees?|consult\w*|advis\w*|services?|registration|filing|software|training|excl\w*|incl\w*|net of|before|interest|charges?)\b|\bvat on (entertainment|motor|cars?|vehicles?)\b/;
+/** Services and penalties ABOUT a tax are not the tax itself ("Corporate tax consultancy fees"). */
+const TAX_SERVICE = /\b(fees?|consult\w*|advis\w*|services?|registration|filing|compliance|penalt\w*|fines?|interest|software|training|audit)\b/;
+/** Other taxes that also say "tax expense" or "tax charge". They are not corporate tax. */
+const OTHER_TAXES = /\b(excise|vat|value added|customs|withholding|wht|foreign|municipal\w*|tourism|property|road|vehicle|payroll|import)\b/;
+
+/** The account says by itself that the VAT can't be recovered, so nobody needs to be asked. */
+export function saysNonRecoverable(account: string): boolean {
+  return NON_RECOVERABLE.test(norm(account));
+}
+/** VAT on entertaining clients follows the entertainment rule (VAT on staff entertainment does not). */
+export function isClientEntertainmentName(account: string): boolean {
+  const t = norm(account);
+  return ENTERTAINMENT_WORDS.test(t) && !STAFF_WORDS.test(t);
+}
+/** A VAT, corporate tax or excise account (used to show such balance-sheet lines in the working). */
+export function isTaxAccountName(account: string): boolean {
+  return /\b(vat|value added tax|(input|output|corporate|income|deferred|excise) tax|excise duty)\b/.test(norm(account));
+}
+export function isExciseName(account: string): boolean {
+  return /\bexcise\b/.test(norm(account));
+}
+
 // ───────────────────────── Account-name rules (ordered) ─────────────────────────
 
 /**
@@ -67,8 +97,14 @@ export const BS_RULES: Rule[] = [
   { re: /\bdue (from|to)\b|\bcurrent (a c|acct|accounts?)\b/, cat: 'balance_sheet' },
   { re: /\b(receivables?|payables?|debtors|creditors)\b/, cat: 'balance_sheet', not: /\b(written off|write offs?|bad debts?)\b/ },
   { re: /\b(accrued|outstanding|unpaid) (expenses?|charges|fees|salaries|rent|interest|liabilities)\b|\baccruals?\b/, cat: 'balance_sheet' },
-  { re: /\bdeferred tax (assets?|liabilit(y|ies))\b|\b(corporate|income) tax (payable|provision|liability|receivable)\b|\bprovision for (corporate|income) tax\b/, cat: 'balance_sheet' },
-  { re: /\bvat (control|payable|receivable|recoverable|account|input|output|clearing|refundable|suspense)\b|\b(input|output) (vat|tax)\b/, cat: 'balance_sheet' },
+  { re: /\bdeferred tax (assets?|liabilit(y|ies))\b|\b(corporate|income) tax (payable|liability|receivable)\b/, cat: 'balance_sheet' },
+  // FinApt change: a credit provision is the liability; a debit one is this year's tax charge (below_pbt).
+  { re: /\b(corporate|income) tax provision\b|\bprovision for (corporate|income|deferred) tax\b/, cat: 'balance_sheet', side: 'credit' },
+  { re: /\b(corporate|income) tax provision\b|\bprovision for (corporate|income|deferred) tax\b/, cat: 'below_pbt', side: 'debit' },
+  { re: /\bvat (control|payable|receivable|recoverable|account|input|output|clearing|refundable|suspense)\b|\b(input|output) (vat|tax)\b/, cat: 'balance_sheet', not: NON_RECOVERABLE },
+  // FinApt change: any other VAT account ("VAT 5%", "VAT on sales", "VAT paid to FTA") is money owed to or by the FTA.
+  { re: /\b(vat|value added tax)\b/, cat: 'balance_sheet', not: new RegExp(`${NON_RECOVERABLE.source}|${VAT_OTHER.source}`) },
+  { re: /\bexcise (tax|duty) (payable|receivable|recoverable|refundable|control|account|deposits?)\b/, cat: 'balance_sheet' },
   { re: /\b(deferred|unearned) (income|revenue)\b|\badvances? from customers?\b/, cat: 'balance_sheet' },
   { re: /\b(retained (earnings|profits?)|share capital|paid up capital|capital account|statutory reserve|legal reserve|owners? equity|drawings account)\b/, cat: 'balance_sheet' },
   // Drawings are equity: never a connected-person payment, never counted towards the AED 500,000 disclosure.
@@ -89,8 +125,10 @@ const PL_CLEAR =
 
 /** P&L keyword rules, in order. They run after BS_RULES. */
 export const PL_RULES: Rule[] = [
-  // Tax lines below profit before tax.
-  { re: /\b(corporate|income|current|deferred) tax\b|\btax (expense|charge)\b/, cat: 'below_pbt' },
+  // FinApt change: excise tax is a business cost (deductible), not corporate tax.
+  { re: /\bexcise\b/, cat: 'normal_expense', side: 'debit', not: /\b(penalt\w*|fines?)\b/ },
+  // Corporate tax itself (not advice about it, and not other taxes): never deductible.
+  { re: /\b(corporate|income|current|deferred) tax\b|\btax (expense|charge)\b|\bct (expense|charge|provision)\b|\btaxation\b/, cat: 'below_pbt', not: new RegExp(`${TAX_SERVICE.source}|${OTHER_TAXES.source}`) },
 
   { re: /\bunreali[sz]|\bfair value\b|\brevaluation\b/, cat: 'unrealised_gain_loss' },
 
@@ -115,6 +153,7 @@ export const PL_RULES: Rule[] = [
   // Any other penalty could be either: a person decides, and nothing is added back until then.
   { re: /\bpenalt\w*/, cat: 'penalty_review', side: 'debit' },
 
+  { re: VAT_WORDS, also: NON_RECOVERABLE, cat: 'vat_expensed', side: 'debit' },
   { re: /\b(non ?recoverable|irrecoverable|unrecoverable) (vat|input tax)\b|\bvat (expenses?|expensed|cost|written off)\b|\bvat on (entertainment|motor|cars?|vehicles?)\b/, cat: 'vat_expensed', side: 'debit' },
 
   // Donations are never approved automatically: 100% is added back until staff choose "Donation (approved charity)".
@@ -434,7 +473,7 @@ export function detectHiddenVat(lines: ClassifiedLine[]): SubLine[] {
  * Plain-English questions a person still has to answer for this line. Empty = nothing open.
  * `relatedParty` is set for lines paid to a related party (used for the Art. 31 interest question).
  */
-export function openQuestions(category: Category, answer: LineAnswer | undefined, evidence?: string, relatedParty?: string): string[] {
+export function openQuestions(category: Category, answer: LineAnswer | undefined, evidence?: string, relatedParty?: string, account = ''): string[] {
   const a = answer ?? {};
   const q: string[] = [];
   switch (category) {
@@ -454,7 +493,8 @@ export function openQuestions(category: Category, answer: LineAnswer | undefined
       if (a.confirmedAmount === undefined) q.push('What amount does the tax team confirm must be added back? (0 if none)');
       break;
     case 'vat_expensed':
-      if (!a.vatRecoverable || a.vatRecoverable === 'unknown') q.push('Could this VAT have been recovered on the VAT return?');
+      // FinApt change: an account called "Non-recoverable VAT" already answers this
+      if ((!a.vatRecoverable || a.vatRecoverable === 'unknown') && !saysNonRecoverable(account)) q.push('Could this VAT have been recovered on the VAT return?');
       break;
     case 'related_party_expense':
       if (a.marketValue === undefined) q.push('What is the market value of this service? (needs transfer pricing support)');

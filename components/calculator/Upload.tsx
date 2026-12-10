@@ -1,6 +1,7 @@
 'use client';
 
 import { stepOf, type CalcKind } from '@/lib/calculator/kinds';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { FileKind, ParsedFile } from '@/lib/calculator/engine/types';
 import { FILE_KIND_LABELS, SHEET_ROLE_LABELS, refText } from '@/lib/calculator/engine/types';
@@ -144,10 +145,12 @@ export function Upload(props: {
                   Remove
                 </button>
               </div>
+              {f.kind === 'unknown' && <WhichType f={f} onPick={(m) => props.onKind(f.id, kindFor(f, m))} />}
+              {f.kind !== 'ignore' && <WrongCalculator f={f} kind={props.kind ?? 'ct'} inReturn={props.storage === 'client'} />}
               {f.kind !== 'doc' && modeOf(f.kind) !== modeOf(f.detected) && f.kind !== 'ignore' && <ChosenType f={f} onUseDetected={() => props.onKind(f.id, f.detected)} />}
               {modeOf(f.kind) === 'ct' && holdsMode(f, 'vat') && <p className="sheet-roles">The VAT sheets in this workbook are read too: see the VAT section.</p>}
               <FoundChips f={f} />
-              {f.warnings.length > 0 && (
+              {f.kind !== 'unknown' && f.warnings.length > 0 && (
                 <ul className="warn">
                   {f.warnings.map((w) => (
                     <li key={w}>{w}</li>
@@ -228,6 +231,44 @@ function holdsMode(f: ParsedFile, m: Mode): boolean {
   if (modeOf(f.detected) === m) return true;
   const roles = new Set<string>((f.sheets ?? []).map((s) => s.role));
   return m === 'ct' ? roles.has('fs') || roles.has('tb') : roles.has('sales') || roles.has('purchases') || roles.has('imports');
+}
+
+/** FinApt: the calculator never guesses. When the file isn't clear, the person says what it is. */
+function WhichType({ f, onPick }: { f: ParsedFile; onPick: (m: Mode) => void }) {
+  return (
+    <div className="callout warn-callout which-type" role="group" aria-label={`What is ${f.name}?`} data-testid="which-type">
+      <span>
+        <strong>Is this a trial balance (Corporate Tax) or a VAT register?</strong> Nothing is read from the file until you choose.
+      </span>
+      <button type="button" className="small" onClick={() => onPick('ct')}>
+        Trial balance (Corporate Tax)
+      </button>
+      <button type="button" className="small" onClick={() => onPick('vat')}>
+        VAT register
+      </button>
+    </div>
+  );
+}
+
+/** FinApt: a trial balance added to the VAT calculator (or a VAT register to the corporate tax one). */
+function WrongCalculator({ f, kind, inReturn }: { f: ParsedFile; kind: CalcKind; inReturn: boolean }) {
+  const other: CalcKind = kind === 'vat' ? 'ct' : 'vat';
+  // Filed VAT returns are read by both calculators, so they are never in the wrong place.
+  const wrong = other === 'ct' ? ['fs_tb', 'fs', 'tb'].includes(f.kind) : modeOf(f.kind) === 'vat';
+  if (!wrong || holdsMode(f, kind)) return null;
+  const what = other === 'ct' ? 'This is a trial balance or financial statements, so it is for Corporate Tax, not VAT.' : 'This is a VAT register, so it is for a VAT return, not Corporate Tax.';
+  return (
+    <div className="callout warn-callout" role="status" data-testid="wrong-calculator">
+      <span>
+        {what} {inReturn ? `Add it to the client's ${other === 'ct' ? 'corporate tax' : 'VAT'} return instead.` : `Add it in the ${other === 'ct' ? 'Corporate tax' : 'VAT return'} calculator instead.`}
+      </span>
+      {!inReturn && (
+        <Link className="link-btn" href={`/calculator/${other}`}>
+          Open the {other === 'ct' ? 'Corporate tax' : 'VAT return'} calculator
+        </Link>
+      )}
+    </div>
+  );
 }
 
 /** Shown when a person picked a type other than the detected one: what that means, and the way back. */

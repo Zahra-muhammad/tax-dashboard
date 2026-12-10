@@ -2,6 +2,7 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { publicEnv } from "@/lib/env";
+import { currentVia } from "./via";
 
 /**
  * Supabase client for Server Components, Server Actions and Route Handlers.
@@ -12,7 +13,10 @@ export async function createClient() {
   // read the request first: this marks the page as per-request (never built ahead of time)
   const cookieStore = await cookies();
   const env = publicEnv();
+  const via = currentVia();
   return createServerClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
+    // a change confirmed in the assistant: the audit log says so
+    ...(via ? { global: { headers: { "x-finapt-via": via } } } : {}),
     cookies: {
       getAll() {
         return cookieStore.getAll();

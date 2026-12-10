@@ -7,23 +7,15 @@ import { SlidingTabs } from "@/components/motion/SlidingTabs";
 import { Button, ButtonLink, cx, EmptyState, Pill, type PillTone } from "@/components/ui/basics";
 import { FormMessage } from "@/components/ui/form";
 import { Icon, type IconName } from "@/components/ui/icons";
+import { NotificationRow, type RowItem } from "@/components/notifications/NotificationRow";
 import type { Role } from "@/lib/auth/permissions";
 import type { EventKind } from "@/lib/calendar";
 import type { Dashboard, SlipItem, SlipTone } from "@/lib/dashboard/model";
-import { fmtDateTime } from "@/lib/format";
 import { formatAedAmount } from "@/lib/money";
 import type { TaskRow } from "@/lib/tasks/model";
 import { formatDate, isoWeekday, type IsoDate } from "@/lib/tax-rules/dates";
 
-export interface FeedItem {
-  id: string;
-  kind: string;
-  title: string;
-  body: string | null;
-  link: string | null;
-  created_at: string;
-  unread: boolean;
-}
+export type FeedItem = RowItem;
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -48,17 +40,6 @@ const CARD_ICON: Record<string, IconName> = {
 
 const SLIP_DOT: Record<SlipTone, string> = { red: "bg-red-solid", amber: "bg-amber-solid", blue: "bg-blue-fg", grey: "bg-grey-solid" };
 const SLIP_PILL: Record<SlipTone, PillTone> = { red: "red", amber: "amber", blue: "blue", grey: "grey" };
-
-/** The icon styles in the updates feed: done/approved, new work, documents, alerts, everything else. */
-function feedIcon(kind: string): { glyph: string; className: string } {
-  if (/approv|accepted|filed|paid|payment_received/.test(kind)) return { glyph: "✓", className: "bg-green-bg text-green-fg" };
-  if (/repeating|recurr|created|renewal/.test(kind)) return { glyph: "↻", className: "bg-blue-bg text-blue-fg" };
-  if (/document/.test(kind)) return { glyph: "↓", className: "bg-amber-bg text-amber-fg" };
-  if (/overdue|not_responding|expired|deadline/.test(kind)) return { glyph: "!", className: "bg-red-bg text-red-fg" };
-  if (/^rule_/.test(kind)) return { glyph: "§", className: "bg-yellow-bg text-yellow-fg" };
-  if (/assigned/.test(kind)) return { glyph: "@", className: "bg-azure-soft text-azure-strong" };
-  return { glyph: "→", className: "bg-soft text-ink-2" };
-}
 
 /** A white dashboard panel with a title and a small grey note on the right. */
 function Panel({ title, meta, children, testId }: { title: string; meta?: ReactNode; children: ReactNode; testId?: string }) {
@@ -294,8 +275,8 @@ export function DashboardView({
           <Panel
             title="Updates"
             meta={
-              feed.some((n) => n.unread) ? (
-                markAllReadAction ? (
+              <span className="flex items-center gap-1">
+                {!feed.some((n) => n.unread) ? null : markAllReadAction ? (
                   <form action={markAllReadAction}>
                     <Button type="submit" variant="ghost" className="h-6 px-1.5 text-[13px] font-normal text-muted">
                       Mark all read
@@ -305,10 +286,11 @@ export function DashboardView({
                   <Button type="button" variant="ghost" className="h-6 px-1.5 text-[13px] font-normal text-muted" disabled title="Read-only">
                     Mark all read
                   </Button>
-                )
-              ) : (
-                "Latest"
-              )
+                )}
+                <Link href="/notifications" className="px-1.5 text-[13px] hover:text-ink hover:underline">
+                  See all
+                </Link>
+              </span>
             }
           >
             {feed.length === 0 ? (
@@ -317,39 +299,11 @@ export function DashboardView({
               </div>
             ) : (
               <ul className="max-h-[316px] overflow-y-auto">
-                {feed.map((n) => {
-                  const icon = feedIcon(n.kind);
-                  const inner = (
-                    <>
-                      <span aria-hidden className={cx("flex size-8 shrink-0 items-center justify-center rounded-full text-[13px] font-bold", icon.className)}>
-                        {icon.glyph}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[14px] leading-snug font-semibold">{n.title}</span>
-                        <span className="block text-[13px] leading-snug text-muted">
-                          {n.body ? `${n.body} · ` : ""}
-                          {fmtDateTime(n.created_at)}
-                        </span>
-                      </span>
-                      {n.unread ? (
-                        <span className="mt-2 size-1.5 shrink-0 rounded-full bg-azure">
-                          <span className="sr-only">Unread</span>
-                        </span>
-                      ) : null}
-                    </>
-                  );
-                  return (
-                    <li key={n.id} className="border-t border-divider">
-                      {n.link ? (
-                        <Link href={n.link} className="flex items-start gap-3 py-2.5 hover:bg-hover/70">
-                          {inner}
-                        </Link>
-                      ) : (
-                        <div className="flex items-start gap-3 py-2.5">{inner}</div>
-                      )}
-                    </li>
-                  );
-                })}
+                {feed.map((n) => (
+                  <li key={`${n.id}:${n.unread}`} className="border-t border-divider">
+                    <NotificationRow item={n} today={today} readOnly={!markAllReadAction} />
+                  </li>
+                ))}
               </ul>
             )}
           </Panel>

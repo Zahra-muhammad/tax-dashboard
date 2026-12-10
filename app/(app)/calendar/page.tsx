@@ -27,7 +27,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const supabase = await createClient();
   let taskQuery = supabase
     .from("tasks")
-    .select("id, status, legal_deadline, fta_query_reply_by, expected_end, client:clients!tasks_client_id_fkey(legal_name), service:services!tasks_service_id_fkey(short_name)")
+    .select("id, status, legal_deadline, fta_query_reply_by, expected_end, due_on, client:clients!tasks_client_id_fkey(legal_name), service:services!tasks_service_id_fkey(short_name)")
     .is("archived_at", null)
     .in("status", [...OPEN_TASK_STATUSES])
     .limit(3000);
@@ -78,7 +78,8 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       service_name: one(t.service as { short_name: string } | { short_name: string }[] | null)?.short_name ?? "",
       legal_deadline: t.legal_deadline ? String(t.legal_deadline) : null,
       fta_query_reply_by: t.fta_query_reply_by ? String(t.fta_query_reply_by) : null,
-      expected_end: t.expected_end ? String(t.expected_end) : null,
+      // the finish-by date the Head gave, or else the usual target
+      expected_end: t.due_on ? String(t.due_on) : t.expected_end ? String(t.expected_end) : null,
       open: true,
     })),
     clients: rowsOf(clients).map((c) => ({

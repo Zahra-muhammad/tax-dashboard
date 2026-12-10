@@ -120,7 +120,7 @@ export function ClientListView({
       <Card>
         {rows.length === 0 ? (
           <EmptyState title={filtered ? "No clients match these filters" : "No clients yet"}>
-            {filtered ? "Try a different search." : "Add your first client, or import them from the Excel tracker."}
+            {filtered ? "Try a different search." : <>Bring in all your clients from one Excel file, or add them one by one. <ButtonLink href="/clients/import" variant="primary" className="mt-3">Import from Excel</ButtonLink></>}
           </EmptyState>
         ) : (
           <>

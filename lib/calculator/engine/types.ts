@@ -86,7 +86,7 @@ export interface CategoryInfo {
 }
 
 export const CATEGORIES: CategoryInfo[] = [
-  { id: 'balance_sheet', label: 'Balance sheet', rule: '—', treatment: 'Not in the tax sum. Checked by RV-05.', asks: false },
+  { id: 'balance_sheet', label: 'Balance sheet', rule: '—', treatment: 'Balance sheet – no CT effect. Checked by RV-05.', asks: false },
   { id: 'revenue', label: 'Revenue', rule: '—', treatment: 'Taxable, already in profit.', asks: false },
   { id: 'other_income', label: 'Other income', rule: '—', treatment: 'Taxable, already in profit.', asks: false },
   { id: 'normal_expense', label: 'Normal expense', rule: '—', treatment: 'Allowed.', asks: false },
@@ -110,7 +110,7 @@ export const CATEGORIES: CategoryInfo[] = [
     asks: true,
   },
   { id: 'contract_damages', label: 'Contract damages', rule: 'AB-06', treatment: 'Allowed.', asks: false },
-  { id: 'vat_expensed', label: 'VAT expensed', rule: 'AB-07', treatment: 'Ask if recoverable. Yes = add back.', asks: true },
+  { id: 'vat_expensed', label: 'VAT expensed', rule: 'AB-07', treatment: 'Part of the cost it was paid on: deductible (50% if client entertainment). Added back only if it could have been recovered.', asks: true },
   { id: 'related_party_expense', label: 'Related-party expense', rule: 'AB-08', treatment: 'Add back the amount above market value.', asks: true },
   { id: 'connected_person_payment', label: 'Connected-person payment', rule: 'AB-09', treatment: 'Ask market value and business purpose.', asks: true },
   { id: 'personal', label: 'Personal expense', rule: 'AB-11', treatment: 'Add back 100%.', asks: false },
@@ -120,7 +120,7 @@ export const CATEGORIES: CategoryInfo[] = [
   { id: 'interest_income', label: 'Interest income', rule: 'AB-13', treatment: 'Netted against interest expense.', asks: false },
   { id: 'no_invoice', label: 'No invoice / no support', rule: 'AB-14', treatment: 'Ask if support exists. Added back only when staff answer "No evidence".', asks: true },
   { id: 'unrealised_gain_loss', label: 'Unrealised gain or loss', rule: 'Step 3', treatment: 'Adjusted only if the realisation election is made.', asks: false },
-  { id: 'below_pbt', label: 'Tax line (below PBT)', rule: '—', treatment: 'Ignored.', asks: false },
+  { id: 'below_pbt', label: 'Corporate tax expense', rule: 'Art. 33', treatment: 'Corporate Tax expense – not deductible.', asks: false },
 ];
 
 export const CATEGORY_MAP: Record<Category, CategoryInfo> = Object.fromEntries(CATEGORIES.map((c) => [c.id, c])) as Record<Category, CategoryInfo>;
@@ -543,7 +543,13 @@ export interface InterestRow {
 }
 
 export interface ComputeInput {
+  /** Profit before corporate tax. */
   pbt: number;
+  /**
+   * FinApt change: the profit the working starts from when it is AFTER corporate tax (a trial balance with a
+   * tax expense line, or statements where the figure found is net profit). The tax lines are then added back.
+   */
+  profitAfterTax?: number;
   /** Revenue from the statements. Defaults to the sum of revenue lines. */
   revenue?: number;
   /** Override for the AB-04 denominator. Defaults to revenue + other income + exempt income. */
@@ -720,8 +726,22 @@ export interface ParticipationResult {
   failed: string[];
 }
 
+/** FinApt change: a VAT or tax line that changes nothing in the sum, shown so staff can see why. */
+export interface NoEffectLine {
+  account: string;
+  lineKey: string;
+  source?: string;
+  /** Debit positive, credit negative. */
+  balance: number;
+  reason: string;
+}
+
 export interface ComputeResult {
   pbt: number;
+  /** FinApt change: the profit the working starts from (after corporate tax when the tax is added back, else = pbt). */
+  startProfit: number;
+  startsAfterTax: boolean;
+  noEffect: NoEffectLine[];
   revenue: number;
   otherIncome: number;
   exemptIncome: number;

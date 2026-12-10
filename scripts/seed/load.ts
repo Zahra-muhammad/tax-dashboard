@@ -286,7 +286,9 @@ const ATTACHED: readonly (readonly [string, string, string])[] = [
 // Children first, so foreign keys are never broken mid-way.
 const DELETE_ORDER = [
   "notification_reads",
+  "notification_settings",
   "notifications",
+  "assistant_turns",
   "reminders",
   "email_outbox",
   "payments",
@@ -387,9 +389,10 @@ export async function resetDemoData(
     );
     removed.test_clients = Number(tests.rows[0]?.n ?? 0);
 
-    // A demo login's own notifications and read receipts go with the login.
+    // A demo login's own notifications, read receipts, notification settings and chats with the
+    // assistant go with the login, and so do the reminders it sent to colleagues.
     if (userIds.length > 0) {
-      for (const table of ["notifications", "notification_reads"]) {
+      for (const table of ["notifications", "notification_reads", "notification_settings", "assistant_turns"]) {
         await sql.query(
           `insert into public.demo_rows (table_name, row_id)
            select $1, id from public.${table} where user_id = any($2::uuid[])
@@ -397,6 +400,12 @@ export async function resetDemoData(
           [table, userIds],
         );
       }
+      await sql.query(
+        `insert into public.demo_rows (table_name, row_id)
+         select 'notifications', id from public.notifications where sent_by = any($1::uuid[])
+         on conflict (table_name, row_id) do nothing`,
+        [userIds],
+      );
     }
 
     // Rows added later that hang off demo data (a reminder for a demo task, a

@@ -104,3 +104,15 @@ export function writeWorkbook(sheets: { name: string; rows: Record<string, strin
   }
   return XLSX.write(wb, { type: "array", bookType: "xlsx" }) as Uint8Array;
 }
+
+/** Builds an .xlsx file from rows of cells, with columns wide enough to read and the first row kept as text. */
+export function writeGrids(sheets: { name: string; rows: (string | null)[][]; widths?: number[] }[]): Uint8Array {
+  const wb = XLSX.utils.book_new();
+  for (const s of sheets) {
+    const ws = XLSX.utils.aoa_to_sheet(s.rows);
+    const columns = Math.max(...s.rows.map((r) => r.length));
+    ws["!cols"] = Array.from({ length: columns }, (_, c) => ({ wch: s.widths?.[c] ?? Math.min(70, Math.max(12, ...s.rows.map((r) => (r[c] ?? "").length + 2))) }));
+    XLSX.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
+  }
+  return XLSX.write(wb, { type: "array", bookType: "xlsx" }) as Uint8Array;
+}

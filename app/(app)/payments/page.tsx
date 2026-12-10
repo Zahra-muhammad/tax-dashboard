@@ -4,7 +4,7 @@ import { einvoiceFeeReceivedAction } from "./actions";
 import { CountUp } from "@/components/motion/CountUp";
 import { Reveal } from "@/components/motion/Reveal";
 import { SlidingTabs } from "@/components/motion/SlidingTabs";
-import { Button, Card, CardHeader, EmptyState, PageHeader, Pill, type PillTone } from "@/components/ui/basics";
+import { Button, ButtonLink, Card, CardHeader, EmptyState, PageHeader, Pill, type PillTone } from "@/components/ui/basics";
 import { getCurrentUser } from "@/lib/auth/session";
 import { loadTaxRules } from "@/lib/data/rules";
 import { fmtDate } from "@/lib/format";
@@ -101,8 +101,13 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
     <>
       <PageHeader
         title="Payments"
-        description="Invoices are raised when the payment term says so, then chased until paid."
-        actions={<a href="/api/payments/export" className="inline-flex h-9 items-center rounded-[10px] border border-line-strong bg-card px-3.5 text-[13px] font-medium hover:bg-hover">Export to Excel</a>}
+        description="Invoices come from accepted proposals and retainers, or you make one yourself. They are chased until paid."
+        actions={
+          <>
+            <a href="/api/payments/export" className="inline-flex h-9 items-center rounded-[10px] border border-line-strong bg-card px-3.5 text-[13px] font-medium hover:bg-hover">Export to Excel</a>
+            <ButtonLink href="/payments/new" variant="primary">New invoice</ButtonLink>
+          </>
+        }
       />
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[

@@ -238,9 +238,11 @@ export function evaluate(ws: Workspace, gl: GlTxn[] = []): Evaluation {
 
   let pbt = ws.headline.pbt.value;
   let pbtSource = ws.headline.pbt.byHand ? 'Entered by hand' : ws.headline.pbt.ref ? refText(ws.headline.pbt.ref) : '';
+  let pbtFromTb = false;
   const extraFlags: Flag[] = [];
   if (pbt === undefined && classified.length) {
     pbt = tbProfit(classified);
+    pbtFromTb = true;
     pbtSource = 'Trial balance (sum of P&L lines)';
     extraFlags.push({
       id: 'DATA',
@@ -256,8 +258,26 @@ export function evaluate(ws: Workspace, gl: GlTxn[] = []): Evaluation {
     pbtSource = 'Not found';
   }
 
+  // FinApt change: corporate tax expense is never deductible, so the working shows it being added back.
+  // That needs the profit AFTER tax as the starting figure, which is only right when the tax lines are in it:
+  // the trial balance's own profit, or a "profit" from the statements that equals the trial balance after tax.
+  // A real profit BEFORE tax from the statements has no tax in it; adding the tax back there would count it twice.
+  const corporateTax = round2(sum(classified.filter((l) => l.category === 'below_pbt').map((l) => l.balance)));
+  let profitAfterTax: number | undefined;
+  if (corporateTax !== 0) {
+    const beforeTax = tbProfit(classified);
+    const afterTax = beforeTax - corporateTax;
+    if (pbtFromTb) profitAfterTax = round2(afterTax);
+    else if (Math.abs(afterTax - pbt) <= 1 && Math.abs(beforeTax - pbt) > 1) {
+      profitAfterTax = pbt;
+      pbt = round2(pbt + corporateTax);
+      pbtSource = `${pbtSource}, which is after corporate tax`;
+    }
+  }
+
   const input: ComputeInput = {
     pbt,
+    profitAfterTax,
     revenue: ws.headline.revenue.value,
     totalIncome: ws.headline.totalIncome.value,
     sharedOverheads: ws.headline.sharedOverheads.value,
@@ -279,7 +299,7 @@ export function evaluate(ws: Workspace, gl: GlTxn[] = []): Evaluation {
   const counted = vat.sales.filter((l) => !l.excluded);
   const salesRegisterRevenue = counted.length ? round2(sum(counted.map((l) => l.net))) : undefined;
   // Hidden VAT sub-lines get their one AB-07 flag from compute.ts (vat_expensed), not here.
-  let flags = allFlags(input, result, { profile, fsFacts: ws.fsFacts, relatedParties: ws.relatedParties, vatReturns: ws.vatReturns, salesRegisterRevenue });
+  let flags = allFlags(input, result, { profile, fsFacts: ws.fsFacts, relatedParties: ws.relatedParties, vatReturns: ws.vatReturns, salesRegisterRevenue, profitNamedPbtIsAfterTax: profitAfterTax !== undefined && !pbtFromTb });
   flags.push(...extraFlags);
   // Only VAT data (no trial balance, no profit figure): corporate tax checks do not apply yet.
   const ctData = ws.tbLines.length > 0 || ws.headline.pbt.value !== undefined;

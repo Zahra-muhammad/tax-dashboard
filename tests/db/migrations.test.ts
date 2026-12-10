@@ -19,7 +19,7 @@ describe("migrations", () => {
       `select table_name from information_schema.tables
        where table_schema = 'public' and table_type = 'BASE TABLE' order by 1`,
     );
-    expect(tables.rows.length).toBe(38);
+    expect(tables.rows.length).toBe(41);
     for (const { table_name } of tables.rows) {
       const cols = await db.query<{ column_name: string }>(
         `select column_name from information_schema.columns where table_schema = 'public' and table_name = $1`,

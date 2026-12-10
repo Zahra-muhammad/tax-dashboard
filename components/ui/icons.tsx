@@ -28,6 +28,7 @@ export type IconName =
   | "file"
   | "arrowRight"
   | "alert"
+  | "bell"
   | "edit"
   | "history"
   | "layers"
@@ -144,6 +145,12 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="M12 4 2.8 19.5h18.4z" />
       <path d="M12 10v4M12 17v.01" />
+    </>
+  ),
+  bell: (
+    <>
+      <path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10z" />
+      <path d="M10 20a2.2 2.2 0 0 0 4 0" />
     </>
   ),
   edit: <path d="M4.5 19.5h4l10-10a2.8 2.8 0 0 0-4-4l-10 10z" />,

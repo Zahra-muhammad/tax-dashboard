@@ -15,6 +15,8 @@ export function taskQueryFrom(sp: Record<string, string | string[] | undefined>,
       filter: isTaskFilter(params.filter) ? params.filter : (defaults.filter ?? "open"),
       tax: tax ?? defaults.tax ?? null,
       serviceId: uuid(params.service),
+      // "service=type:registration": one type of work across the taxes
+      trackerCode: /^type:[a-z_]{2,40}$/.test(params.service ?? "") ? (params.service ?? "").slice(5) : null,
       clientId: uuid(params.client) ?? defaults.clientId ?? null,
       assigneeId: uuid(params.assignee) ?? defaults.assigneeId ?? null,
       // "assignee=none": the tasks nobody is assigned to

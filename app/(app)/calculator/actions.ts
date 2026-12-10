@@ -9,6 +9,7 @@ import type { OpenItems } from "@/lib/calculator/result";
 import { getCurrentUser } from "@/lib/auth/session";
 import { CALC_FOR_SERVICE, loadCalculation, loadCalculatorRules, loadCalculatorTask } from "@/lib/data/calculator";
 import { friendlyError, logError } from "@/lib/log-error";
+import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { createClient } from "@/lib/supabase/server";
 import { likePattern } from "@/lib/search/query";
 import { OPEN_TASK_STATUSES } from "@/lib/tasks";
@@ -121,6 +122,7 @@ export async function submitCalculationAction(calcId: string): Promise<CalcActio
   const supabase = await createClient();
   const { error } = await supabase.rpc("submit_calculation", { p_calculation_id: calcId, p_result: r.done.result });
   if (error) return { ok: false, error: friendlyError(error) };
+  emailNotificationsSoon();
   refresh(r.calc.taskId);
   return {
     ok: true,
@@ -148,6 +150,7 @@ export async function returnCalculationAction(calcId: string, comment: string): 
   const calc = await loadCalculation(supabase, calcId);
   const { error } = await supabase.rpc("return_calculation", { p_calculation_id: calcId, p_comment: text });
   if (error) return { ok: false, error: friendlyError(error) };
+  emailNotificationsSoon();
   refresh(calc?.taskId ?? null);
   return { ok: true, message: "Sent back to the preparer with your comment." };
 }
@@ -163,6 +166,7 @@ export async function approveCalculationAction(calcId: string): Promise<CalcActi
   const supabase = await createClient();
   const { error } = await supabase.rpc("approve_calculation", { p_calculation_id: calcId, p_result: r.done.result });
   if (error) return { ok: false, error: friendlyError(error) };
+  emailNotificationsSoon();
   refresh(r.calc.taskId);
   return { ok: true, message: "Approved. The figures are on the task, and it can now be marked Filed." };
 }

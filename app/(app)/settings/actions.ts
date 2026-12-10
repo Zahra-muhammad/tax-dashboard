@@ -6,6 +6,7 @@ import { passwordProblems } from "@/lib/auth/password-policy";
 import { ROLES } from "@/lib/auth/permissions";
 import { requireArea } from "@/lib/auth/session";
 import { friendlyError, logError } from "@/lib/log-error";
+import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { parseSettingInput } from "@/lib/settings-schema";
 import { adminClientForRoles } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -115,6 +116,7 @@ export async function confirmRuleAction(formData: FormData): Promise<void> {
     .update({ confirmed_by_tax_team: parsed.confirmed === "true" })
     .eq("id", parsed.id);
   if (error) throw new Error(friendlyError(error));
+  emailNotificationsSoon();
   revalidatePath("/settings/rules");
 }
 
@@ -149,6 +151,7 @@ export async function createRuleVersionAction(_prev: ActionState, formData: Form
     logError(error, { where: "create rule version", key: parsed.data.key });
     return { error: friendlyError(error) };
   }
+  emailNotificationsSoon();
   revalidatePath("/settings/rules");
   return { ok: true, message: "New version saved. It starts unconfirmed until the Head of department confirms it." };
 }

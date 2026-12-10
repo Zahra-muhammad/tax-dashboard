@@ -178,7 +178,7 @@ export function TaskDetailsForm({
   staff,
   canAssign,
 }: {
-  task: { id: string; fta_reference: string | null; fta_query_reply_by: string | null; notes: string | null; assignee_id: string | null; reviewer_id: string | null };
+  task: { id: string; fta_reference: string | null; fta_query_reply_by: string | null; notes: string | null; reviewer_id: string | null };
   staff: Option[];
   canAssign: boolean;
 }) {
@@ -188,13 +188,7 @@ export function TaskDetailsForm({
       <input type="hidden" name="id" value={task.id} />
       {state.error ? <div className="sm:col-span-2"><FormMessage tone="error">{state.error}</FormMessage></div> : null}
       {state.ok ? <div className="sm:col-span-2"><FormMessage tone="success">{state.message}</FormMessage></div> : null}
-      <Field label="Assignee" htmlFor="assignee_id" hint={canAssign ? undefined : "Only the Head of department can reassign."}>
-        <Select id="assignee_id" name="assignee_id" defaultValue={task.assignee_id ?? ""} disabled={!canAssign}>
-          <option value="">Unassigned</option>
-          {staff.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-        </Select>
-      </Field>
-      <Field label="Reviewer" htmlFor="reviewer_id">
+      <Field label="Reviewer" htmlFor="reviewer_id" hint={canAssign ? undefined : "Only the Head of department can change it."}>
         <Select id="reviewer_id" name="reviewer_id" defaultValue={task.reviewer_id ?? ""} disabled={!canAssign}>
           <option value="">None</option>
           {staff.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}

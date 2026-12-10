@@ -11,6 +11,7 @@ import { loadTaxRules } from "@/lib/data/rules";
 import { fmtDate } from "@/lib/format";
 import { formatAed } from "@/lib/money";
 import { issueBlockers, invoiceParties } from "@/lib/payments/parties";
+import { canEditInvoice } from "@/lib/payments/manual";
 import { INVOICE_STATUS_LABELS, raiseState } from "@/lib/payments/status";
 import { createClient } from "@/lib/supabase/server";
 import { dubaiToday } from "@/lib/tax-rules/dates";
@@ -21,7 +22,7 @@ export const metadata: Metadata = { title: "Invoice" };
 
 export default async function InvoicePage({ params, searchParams }: PageProps<"/payments/[id]">) {
   const { id } = await params;
-  const { raised } = await searchParams;
+  const { raised, saved } = await searchParams;
   if (!z.uuid().safeParse(id).success) notFound();
   const user = await getCurrentUser();
   const supabase = await createClient();
@@ -59,6 +60,9 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           {inv.no_charge_reason ? <Pill>{inv.no_charge_reason}</Pill> : null}
           {issued ? <a href={`/api/invoices/${id}/pdf`} target="_blank" rel="noreferrer" className="text-[13px] underline">Tax invoice PDF</a> : null}
         </div>
+        {saved === "1" && !issued ? (
+          <div className="mt-3"><FormMessage tone="success">Saved. Check it below, then press Raise invoice: only then does it get its number and go to the client.</FormMessage></div>
+        ) : null}
         {/* just raised (RaiseInvoice sends ?raised=1, or no_email when its email couldn't be prepared) */}
         {issued && (raised === "1" || raised === "no_email") ? (
           <div className="mt-3">
@@ -74,7 +78,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
       <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr]">
         <div className="space-y-5">
           <Card>
-            <CardHeader title="Invoice" />
+            <CardHeader title="Invoice" action={canEditInvoice(inv) ? <Link href={`/payments/${id}/edit`} className="text-[13px] font-medium text-azure-strong hover:underline">Change</Link> : undefined} />
             <dl className="grid gap-3 p-5 text-[13px] sm:grid-cols-2" data-testid="invoice-parties">
               <div>
                 <dt className="text-muted">From</dt>
@@ -100,7 +104,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
 
           {inv.status === "to_raise" ? (
             <Card>
-              <CardHeader title={rs.canRaise ? "Raise invoice" : "Not ready to raise yet"} subtitle={rs.canRaise ? "It gets the next invoice number (no gaps) and is emailed to the client with the PDF." : `Waiting for ${rs.waitingFor}.`} />
+              <CardHeader title={rs.canRaise ? "Raise invoice" : "Not ready to raise yet"} subtitle={rs.canRaise ? "It gets the next invoice number (no gaps) and is emailed to the client with the PDF." : `Waiting for ${rs.waitingFor}${inv.raise_from && inv.raise_from > today ? ` (${fmtDate(inv.raise_from)})` : ""}.`} />
               <div className="space-y-4 p-5">
                 {rs.canRaise ? <RaiseInvoice id={id} defaultSupply={inv.date_of_supply ?? inv.raise_from ?? today} today={today} issueDays={issueDays} blockers={blockerText} /> : null}
                 <NoChargeForm id={id} />

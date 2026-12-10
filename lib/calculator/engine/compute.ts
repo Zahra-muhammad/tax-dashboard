@@ -10,6 +10,7 @@
  *
  * Pure function: no React, no DOM, no network. Every number comes from settings.ts.
  */
+import { isClientEntertainmentName, isExciseName, isTaxAccountName, saysNonRecoverable } from './classify';
 import { SETTINGS } from './settings';
 import type {
   AddBack,
@@ -27,6 +28,7 @@ import type {
   InterestRow,
   LineAnswer,
   LossResult,
+  NoEffectLine,
   ParticipationAnswers,
   ParticipationResult,
   QfzpResult,
@@ -250,6 +252,10 @@ export function compute(input: ComputeInput): ComputeResult {
   const deductions: Deduction[] = [];
   const notes: string[] = [];
   const pbt = input.pbt;
+  // FinApt change: start from profit after corporate tax only when the tax lines are in that figure.
+  const startsAfterTax = input.profitAfterTax !== undefined;
+  const startProfit = input.profitAfterTax ?? pbt;
+  const noEffect: NoEffectLine[] = [];
   const periodYear = profile.periodEnd ? yearOf(profile.periodEnd) : new Date().getFullYear();
 
   // Sub-lines are carved out of their parent, so the parent keeps only the rest.
@@ -258,6 +264,34 @@ export function compute(input: ComputeInput): ComputeResult {
     if (l.parentKey) carved.set(l.parentKey, (carved.get(l.parentKey) ?? 0) + l.balance);
   }
   const effective = (l: TaxLine) => (l.parentKey ? l.balance : l.balance - (carved.get(l.key) ?? 0));
+  const byKey = new Map(input.lines.map((l) => [l.key, l]));
+  /**
+   * FinApt change: VAT that can't be recovered is part of the expense it was paid on, so it follows that
+   * expense: the share (0 to 1) that is not deductible. Normally 0.
+   */
+  const vatDisallowedShare = (l: TaxLine): { share: number; why: string } => {
+    const parent = l.parentKey ? byKey.get(l.parentKey) : undefined;
+    if (!parent) return isClientEntertainmentName(l.account) ? { share: S.entertainmentDisallowed, why: 'entertainment' } : { share: 0, why: '' };
+    const pa = answers[parent.key] ?? {};
+    switch (parent.category) {
+      case 'entertainment_client':
+        return { share: S.entertainmentDisallowed, why: 'entertainment' };
+      case 'entertainment_unsplit': {
+        const rest = effective(parent);
+        const clientShare = pa.clientAmount !== undefined ? (rest > 0 ? clamp(pa.clientAmount / rest, 0, 1) : 0) : cautious ? 1 : 0;
+        return { share: S.entertainmentDisallowed * clientShare, why: 'entertainment' };
+      }
+      case 'mixed_use':
+        return { share: clamp(pa.privateUse ?? 0, 0, 1), why: 'private use' };
+      case 'personal':
+      case 'fines':
+      case 'donation_unlisted':
+      case 'exempt_income_cost':
+        return { share: 1, why: CATEGORY_MAP[parent.category].label.toLowerCase() };
+      default:
+        return { share: 0, why: '' };
+    }
+  };
 
   const flag = (f: Omit<Flag, 'key'> & { subject: string }) => {
     const { subject, ...rest } = f;
@@ -468,22 +502,47 @@ export function compute(input: ComputeInput): ComputeResult {
         break;
       }
       case 'vat_expensed': {
-        const rec = a.vatRecoverable ?? 'unknown';
-        if (rec === 'yes') addBack(rule, 'Recoverable VAT charged to expenses', l, x, '100%', 'VAT was recoverable');
-        else if (rec === 'unknown') {
-          if (cautious) addBack(rule, 'VAT charged to expenses (recoverability not confirmed)', l, x, '100% (cautious mode)');
+        // FinApt change: VAT that can't be recovered is part of the cost. It is never added back just because
+        // it says "VAT"; only a person saying it could have been recovered adds it back.
+        const rec = a.vatRecoverable ?? (saysNonRecoverable(l.account) ? 'no' : 'unknown');
+        if (rec === 'yes') {
+          addBack(rule, 'Recoverable VAT charged to expenses', l, x, '100%', 'VAT was recoverable');
+          break;
+        }
+        const follows = vatDisallowedShare(l);
+        if (follows.share > 0) {
+          const isEnt = follows.why === 'entertainment';
+          addBack(isEnt ? 'AB-01' : rule, isEnt ? 'VAT on client entertainment (50% not deductible)' : 'Non-recoverable VAT on a cost that is not deductible', l, x * follows.share, `${pct(follows.share, 0)} of ${num(x)}: the VAT follows the ${follows.why} expense`);
+        } else {
+          noEffect.push({ account: l.account, lineKey: l.key, source: l.source, balance: bal, reason: 'Non-recoverable VAT – part of the expense, deductible' });
+        }
+        if (rec === 'unknown') {
           flag({
             id: rule,
             subject: l.key,
             level: 'MEDIUM',
-            message: `${l.account}${where}: VAT of ${aed(x)} was expensed. ${cautious ? 'Cautious mode adds it back.' : 'Not added back until answered.'}`,
+            message: `${l.account}${where}: VAT of ${aed(x)} was expensed. It is treated as part of the cost, not added back.`,
             amount: x,
-            action: 'Check if this VAT could have been recovered on the VAT return.',
+            action: 'Check if this VAT could have been recovered on the VAT return. If it could, answer "Yes" on the line and it is added back.',
             source: l.source,
           });
         }
         break;
       }
+      case 'below_pbt':
+        // FinApt change: corporate tax (with deferred tax) is never deductible. It is added back when the profit
+        // figure is after tax; when the profit is already before tax, adding it back would count it twice.
+        if (!startsAfterTax) {
+          noEffect.push({ account: l.account, lineKey: l.key, source: l.source, balance: bal, reason: 'Corporate Tax expense – not deductible. Already left out of profit before tax, so not added back again' });
+        } else if (x >= 0) {
+          addBack(rule, 'Corporate Tax expense – not deductible', l, x, '100%');
+        } else {
+          deduct(rule, 'Corporate tax or deferred tax credit – not taxable', l, -x, '100%');
+        }
+        break;
+      case 'balance_sheet':
+        if (isTaxAccountName(l.account)) noEffect.push({ account: l.account, lineKey: l.key, source: l.source, balance: bal, reason: 'Balance sheet – no CT effect' });
+        break;
       case 'related_party_expense': {
         if (a.marketValue !== undefined) {
           const excess = Math.max(0, x - a.marketValue);
@@ -617,8 +676,11 @@ export function compute(input: ComputeInput): ComputeResult {
         }
         break;
       default:
-        // normal_expense, entertainment_staff, donation_listed, contract_damages, balance_sheet, below_pbt: no adjustment.
+        // normal_expense, entertainment_staff, donation_listed, contract_damages: no adjustment.
         if (isIncome) otherIncome += y;
+        else if (cat === 'normal_expense' && isExciseName(l.account)) {
+          noEffect.push({ account: l.account, lineKey: l.key, source: l.source, balance: bal, reason: 'Excise tax – business cost, deductible' });
+        }
         break;
     }
   }
@@ -661,7 +723,7 @@ export function compute(input: ComputeInput): ComputeResult {
   // AB-13 interest limitation. Banks, insurance providers and natural persons are outside it (Art. 30).
   // Interest already added back under Art. 31 is not in the net interest (it would be disallowed twice); it is
   // already back in taxable income through its add-back, so adjusted EBITDA still includes it.
-  const taxableBeforeInterest = pbt + sum(addBacks.map((a) => a.amount)) - sum(deductions.map((d) => d.amount));
+  const taxableBeforeInterest = startProfit + sum(addBacks.map((a) => a.amount)) - sum(deductions.map((d) => d.amount));
   const net = interestExpense - interestIncome;
   const adjustedEbitda = taxableBeforeInterest + Math.max(0, net) + depreciation + capitalTaxDep;
   const interestExempt = interestLimitExempt(profile.businessType);
@@ -694,7 +756,7 @@ export function compute(input: ComputeInput): ComputeResult {
   // Step 4.
   const totalAddBacks = round2(sum(addBacks.map((a) => a.amount)));
   const totalDeductions = round2(sum(deductions.map((d) => d.amount)));
-  const taxableIncome = round2(pbt + totalAddBacks - totalDeductions);
+  const taxableIncome = round2(startProfit + totalAddBacks - totalDeductions);
 
   // Losses brought forward.
   const lossRows = (input.lossesBF ?? []).filter((r) => r.amount > 0);
@@ -880,12 +942,15 @@ export function compute(input: ComputeInput): ComputeResult {
 
   if (cautious) {
     notes.push(
-      'Cautious mode is on: unsplit entertainment counts as client entertainment, VAT of unknown recoverability is added back, and unanswered QFZP conditions and losses after an ownership change take the stricter reading. Other open questions add nothing until answered; their flags stay open.',
+      'Cautious mode is on: unsplit entertainment counts as client entertainment, and unanswered QFZP conditions and losses after an ownership change take the stricter reading. Other open questions add nothing until answered; their flags stay open.',
     );
   }
 
   return {
     pbt,
+    startProfit,
+    startsAfterTax,
+    noEffect,
     revenue,
     otherIncome,
     exemptIncome,

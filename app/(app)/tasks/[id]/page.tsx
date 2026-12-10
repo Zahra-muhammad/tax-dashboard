@@ -4,6 +4,9 @@ import { z } from "zod";
 import { ClientCrumbs, ClientIdentity, ClientTabs } from "@/components/clients/ClientProfileHeader";
 import { CommunicationForm, DocumentUploadForm } from "@/components/clients/ClientSubForms";
 import { HistoryList } from "@/components/history/HistoryList";
+import { AssignButton } from "@/components/tasks/AssignDialog";
+import { PriorityPill } from "@/components/tasks/PriorityPill";
+import { SendReminder } from "@/components/tasks/SendReminder";
 import { AddChecklistItem, ChecklistItem, CommentForm, SkipOrStop, StageBar, TaskButtons, TaskDetailsForm } from "@/components/tasks/TaskControls";
 import { ButtonLink, Card, CardHeader, EmptyState, Pill, TaxDot, UnconfirmedTag } from "@/components/ui/basics";
 import { FormMessage } from "@/components/ui/form";
@@ -18,6 +21,7 @@ import { taskTimeline } from "@/lib/tax-rules/timeline";
 import type { CalculationResult } from "@/lib/calculator/result";
 import { formatAed } from "@/lib/money";
 import { rowsOf } from "@/lib/data/must";
+import { isAssignable } from "@/lib/team/assign";
 
 export const metadata: Metadata = { title: "Task" };
 
@@ -34,6 +38,8 @@ const taskSchema = z.object({
   legal_deadline_source: z.string(),
   legal_deadline_rule_key: z.string().nullable(),
   expected_end: z.string().nullable(),
+  due_on: z.string().nullable(),
+  priority: z.enum(["normal", "high", "urgent"]),
   started_at: z.string(),
   fta_reference: z.string().nullable(),
   fta_query_reply_by: z.string().nullable(),
@@ -126,7 +132,7 @@ export default async function TaskPage({ params, searchParams }: PageProps<"/tas
   const isReturn = t.service.tracker.code === "return";
   const canAssign = user.role !== "staff";
   const canSignOff = (user.id === t.reviewer_id && user.id !== t.assignee_id) || user.role !== "staff";
-  const historyRows = (rowsOf(history) as { id: string; at: string; action: string; entity: string; user_id: string | null; before: Record<string, unknown> | null; after: Record<string, unknown> | null }[]).map(
+  const historyRows = (rowsOf(history) as { id: string; at: string; action: string; entity: string; user_id: string | null; before: Record<string, unknown> | null; after: Record<string, unknown> | null; via: string | null }[]).map(
     (r) => ({ ...r, user_name: r.user_id ? (names.get(r.user_id) ?? "Former staff member") : null }),
   );
 
@@ -151,14 +157,22 @@ export default async function TaskPage({ params, searchParams }: PageProps<"/tas
           </h1>
           <div className="mt-1.5 flex flex-wrap gap-2">
             <Pill tone={finished ? "green" : t.status === "with_fta" ? "amber" : "grey"}>{t.status.replace(/_/g, " ")}</Pill>
+            {finished ? null : <PriorityPill priority={t.priority} />}
             {t.hold_until_paid ? <Pill tone="amber">Hold until paid</Pill> : null}
             {t.client.status === "not_responding" ? <Pill tone="red">Client not responding</Pill> : null}
             {t.status === "skipped" ? <Pill>Skipped: {t.skip_reason}</Pill> : null}
           </div>
         </div>
-        {t.service.code === "CT-1.4" || t.service.code === "VAT-2.4" ? (
-          <ButtonLink href={`/tasks/${id}/calculator`} variant="primary">Open calculator</ButtonLink>
-        ) : null}
+        <div className="flex flex-wrap gap-2">
+          {canAssign && isAssignable(t) ? (
+            <AssignButton
+              tasks={[{ id, title: [t.client.legal_name, t.service.short_name, t.period_label].filter(Boolean).join(" · "), assigneeId: t.assignee_id, legalDeadline: t.legal_deadline, dueOn: t.due_on, priority: t.priority }]}
+            />
+          ) : null}
+          {t.service.code === "CT-1.4" || t.service.code === "VAT-2.4" ? (
+            <ButtonLink href={`/tasks/${id}/calculator`} variant="primary">Open calculator</ButtonLink>
+          ) : null}
+        </div>
       </div>
 
       <Card className="mb-5 p-5">
@@ -178,6 +192,15 @@ export default async function TaskPage({ params, searchParams }: PageProps<"/tas
                 <dt className="text-[12px] text-muted">Expected end</dt>
                 <dd className="mt-1">{fmtDate(t.expected_end ?? tl.expectedEnd)}</dd>
               </div>
+              {t.due_on ? (
+                <div className="sm:col-span-2">
+                  <dt className="text-[12px] text-muted">Finish by (our own date)</dt>
+                  <dd className="mt-1 flex flex-wrap items-center gap-2">
+                    {fmtDate(t.due_on)}
+                    {!finished && t.due_on < today ? <Pill tone="red">Passed</Pill> : null}
+                  </dd>
+                </div>
+              ) : null}
               <div className="sm:col-span-2">
                 <dt className="text-[12px] text-muted">Legal deadline</dt>
                 <dd className="mt-1 flex flex-wrap items-center gap-2">
@@ -260,7 +283,7 @@ export default async function TaskPage({ params, searchParams }: PageProps<"/tas
 
           <Card>
             <CardHeader title="History" />
-            <HistoryList rows={historyRows} showEntity />
+            <HistoryList rows={historyRows} showEntity names={names} />
           </Card>
         </div>
 
@@ -288,6 +311,7 @@ export default async function TaskPage({ params, searchParams }: PageProps<"/tas
                 {t.draft_sent_at ? <div><dt className="inline text-muted">Draft sent: </dt><dd className="inline">{fmtDateTime(t.draft_sent_at)}</dd></div> : null}
                 {t.filed_at ? <div><dt className="inline text-muted">Filed: </dt><dd className="inline">{fmtDateTime(t.filed_at)}</dd></div> : null}
               </dl>
+              {finished ? null : <SendReminder taskId={id} people={staff} assigneeId={t.assignee_id} />}
             </div>
           </Card>
           {calcType ? (

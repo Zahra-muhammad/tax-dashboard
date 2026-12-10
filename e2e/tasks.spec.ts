@@ -40,7 +40,8 @@ test("move stages: forward by clicking, backwards needs a reason", async ({ page
   await expect(stages.getByRole("button", { name: nextName })).toHaveAttribute("aria-current", "step");
   page.once("dialog", (d) => d.accept("Client sent new figures"));
   await stages.getByRole("button", { name: /✓/ }).last().click();
-  await expect(page.getByText(/Moved back from/)).toBeVisible();
+  // the reason is kept as a comment, and the History shows it too
+  await expect(page.getByText(/Moved back from .*Client sent new figures/)).toHaveCount(2);
 });
 
 test("a deregistration past its ~120 days shows its day count in red", async ({ page }) => {

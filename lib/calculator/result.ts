@@ -40,8 +40,8 @@ export function openItems(ws: Workspace, ev: Evaluation, kind: CalcKind = "ct"):
   const flags = flagsFor(kind, ev.flags).filter((f) => (f.level === "HIGH" || f.level === "MEDIUM") && !ws.resolved[f.key]).length;
   if (kind === "vat") return { profile: 0, lines: 0, flags };
   const ctData = ws.tbLines.length > 0 || ws.headline.pbt.value !== undefined;
-  const open = (category: Parameters<typeof openQuestions>[0], key: string, evidence?: string, rp?: string) => openQuestions(category, ws.answers[key], evidence, rp).length > 0;
-  const lines = ev.classified.filter((l) => open(l.category, l.key, l.evidence, l.relatedParty) || ev.subLines.some((s) => s.parentKey === l.key && open(s.category, s.key))).length;
+  const open = (category: Parameters<typeof openQuestions>[0], key: string, account: string, evidence?: string, rp?: string) => openQuestions(category, ws.answers[key], evidence, rp, account).length > 0;
+  const lines = ev.classified.filter((l) => open(l.category, l.key, l.account, l.evidence, l.relatedParty) || ev.subLines.some((s) => s.parentKey === l.key && open(s.category, s.key, s.label))).length;
   return { profile: ctData ? ev.fieldSummary.need : 0, lines, flags };
 }
 

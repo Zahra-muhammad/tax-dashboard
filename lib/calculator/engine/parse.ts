@@ -25,6 +25,7 @@ import { readFieldTables, readPriorRevenueTable, sentenceEvidence, splitSentence
 import type { PdfPage } from './pdftext';
 import { FILE_KIND_LABELS } from './types';
 import { detectCurrency } from './currency';
+import { categoryFromName } from './classify';
 import { SETTINGS } from './settings';
 import { norm, parseAmount, parseSignedAmount, round2 } from './util';
 
@@ -286,6 +287,11 @@ export function extractFs(grids: Grid[]): FsData {
 const DEBIT_RE = /^(debit|debits|dr)( aed| amount| balance| bal)?$|^debit\b/;
 const CREDIT_RE = /^(credit|credits|cr)( aed| amount| balance| bal)?$|^credit\b/;
 
+// FinApt change: accounting packages put a word in front ("Net Debit", "Closing Dr", "YTD Credit", "31 Dec 2025 Debit").
+// Safe for a trial balance because a credit column must sit right next to the debit one.
+const TB_DEBIT_RE = /^(.{1,30} )?(debit|debits|dr)( aed| amount| balance| bal)?$|^debit\b/;
+const TB_CREDIT_RE = /^(.{1,30} )?(credit|credits|cr)( aed| amount| balance| bal)?$|^credit\b/;
+
 interface HeaderInfo {
   row: number;
   pairs: number[]; // debit column of each pair
@@ -296,7 +302,7 @@ function findDebitCreditHeader(g: Grid, maxScan = 60): HeaderInfo | undefined {
     const row = g.rows[r];
     const pairs: number[] = [];
     for (let c = 0; c < row.length; c++) {
-      if (DEBIT_RE.test(norm(row[c])) && CREDIT_RE.test(norm(row[c + 1]))) pairs.push(c);
+      if (TB_DEBIT_RE.test(norm(row[c])) && TB_CREDIT_RE.test(norm(row[c + 1]))) pairs.push(c);
     }
     if (pairs.length) return { row: r, pairs };
   }
@@ -324,7 +330,7 @@ export function lineKey(account: string): string {
 }
 
 // One signed column ("Balance", "Closing Balance", "Net", "Amount", "Net Balance") instead of Debit/Credit.
-const BALANCE_HEAD_RE = /^(balance|closing balance|net|amount|net balance|closing|net amount)( aed)?$/;
+const BALANCE_HEAD_RE = /^((ytd|year to date|final|ending|current year) )?(balance|closing balance|net|amount|net balance|closing|net amount)( aed)?$/;
 const ACCOUNT_HEAD_RE = /^(account|accounts|account name|account title|account description|particulars|description|ledger|ledger account|ledger name|gl account|name|account head|head of account)$/;
 
 interface SingleHeader {
@@ -334,9 +340,7 @@ interface SingleHeader {
 }
 
 function findSingleColumnHeader(g: Grid, maxScan = 60): SingleHeader | undefined {
-  // Statements contain "Profit before tax" or "Total assets"; a trial balance does not.
-  const statements = g.rows.some((row) => row.some((c) => typeof c === 'string' && (PBT_RE.test(norm(c)) || TOTAL_ASSETS_RE.test(norm(c)))));
-  if (statements) return undefined;
+  if (isStatements(g)) return undefined;
   for (let r = 0; r < Math.min(g.rows.length, maxScan); r++) {
     const row = g.rows[r];
     const amountCols = row.map((c, i) => (BALANCE_HEAD_RE.test(norm(c)) ? i : -1)).filter((i) => i >= 0);
@@ -410,9 +414,111 @@ function extractSingleColumnTb(g: Grid): TbData | undefined {
   };
 }
 
-export function extractTb(g: Grid): TbData | undefined {
+/**
+ * FinApt change: the file's SHAPE, for a trial balance whose column headings say nothing useful. It is a list of
+ * account names with two money columns that each line uses only one of (debit or credit) and that add up to the
+ * same total, or one signed column that adds up to nil. An invoice register never balances like that.
+ * The accounts must include both balance-sheet and profit-and-loss ones. `loose` (a person said it is a trial
+ * balance): shorter lists and unequal totals are accepted; the usual "do not agree" warning then shows.
+ */
+function extractTbByShape(g: Grid, loose = false): TbData | undefined {
+  const list = accountList(g);
+  if (!list || list.rows.length < (loose ? 3 : 6) || (!loose && !list.bothKinds)) return undefined;
+  const { nameCol, rows } = list;
+  const amount = (r: number, c: number) => parseAmount(get(g, r, c)) ?? 0;
+  const numberCols: number[] = [];
+  for (let c = nameCol + 1; c <= g.maxCol; c++) if (rows.some((r) => amount(r, c) !== 0)) numberCols.push(c);
+
+  // Two one-sided columns. The last pair is the closing one.
+  for (let i = numberCols.length - 2; i >= 0; i--) {
+    const [d, c] = [numberCols[i], numberCols[i + 1]];
+    const oneSided = rows.every((r) => amount(r, d) >= 0 && amount(r, c) >= 0 && !(amount(r, d) !== 0 && amount(r, c) !== 0));
+    const debit = round2(rows.reduce((a, r) => a + amount(r, d), 0));
+    const credit = round2(rows.reduce((a, r) => a + amount(r, c), 0));
+    if (!oneSided || debit === 0 || credit === 0 || (!loose && Math.abs(debit - credit) > 1)) continue;
+    return tbFromRows(g, nameCol, rows, d, c, (r) => ({ debit: amount(r, d), credit: amount(r, c) }), ['Debit / credit (found from the figures)']);
+  }
+  // One signed column that adds up to nil (debit positive).
+  for (const c of [...numberCols].reverse()) {
+    const signed = (r: number) => parseSignedAmount(get(g, r, c)) ?? 0;
+    const total = rows.reduce((a, r) => a + signed(r), 0);
+    if (Math.abs(total) > 1 || !rows.some((r) => signed(r) < 0)) continue;
+    return tbFromRows(g, nameCol, rows, c, c, (r) => ({ debit: Math.max(signed(r), 0), credit: Math.max(-signed(r), 0) }), ['Balance (one signed column)']);
+  }
+  return undefined;
+}
+
+/** A list of account names with amounts beside them. `bothKinds` = it has balance-sheet AND profit-and-loss accounts. */
+function accountList(g: Grid): { nameCol: number; rows: number[]; bothKinds: boolean } | undefined {
+  let best: { nameCol: number; rows: number[]; chars: number } | undefined;
+  for (let c = 0; c < g.maxCol; c++) {
+    const rows: number[] = [];
+    let chars = 0;
+    for (let r = 0; r < g.rows.length; r++) {
+      const cell = get(g, r, c);
+      const name = norm(cellText(cell));
+      if (!name || !isText(cell) || TOTAL_ROW_RE.test(name) || ACCOUNT_HEAD_RE.test(name)) continue;
+      let hasAmount = false;
+      for (let k = c + 1; k <= g.maxCol && !hasAmount; k++) hasAmount = (parseSignedAmount(get(g, r, k)) ?? 0) !== 0;
+      if (!hasAmount) continue;
+      rows.push(r);
+      chars += name.length;
+    }
+    if (rows.length && (!best || chars > best.chars)) best = { nameCol: c, rows, chars };
+  }
+  if (!best) return undefined;
+  const { nameCol, rows } = best;
+  // "Cost of sales" and "Trade payables" say which statement they belong to whatever their side.
+  const kinds = rows.map((r) => categoryFromName(cellText(get(g, r, nameCol)), 1)?.cat ?? categoryFromName(cellText(get(g, r, nameCol)), -1)?.cat);
+  const balanceSheet = kinds.filter((k) => k === 'balance_sheet').length;
+  const profitAndLoss = kinds.filter((k) => k !== undefined && k !== 'balance_sheet').length;
+  return { nameCol, rows, bothKinds: balanceSheet >= 2 && profitAndLoss >= 2 };
+}
+
+function tbFromRows(g: Grid, nameCol: number, rows: number[], debitCol: number, creditCol: number, read: (r: number) => { debit: number; credit: number }, pairLabels: string[]): TbData | undefined {
+  const seen = new Map<string, number>();
+  const lines: TBLine[] = [];
+  for (const r of rows) {
+    const { debit, credit } = read(r);
+    if (debit === 0 && credit === 0) continue;
+    const account = cellText(get(g, r, nameCol));
+    lines.push({ key: uniqueKey(seen, account, r + 1), row: r + 1, sheet: g.name, account, debit, credit, balance: debit - credit, comment: '' });
+  }
+  if (!lines.length) return undefined;
+  return {
+    sheet: g.name,
+    headerRow: rows[0],
+    nameCol,
+    debitCol,
+    creditCol,
+    commentCol: creditCol + 1,
+    pairLabels,
+    hasAdjustments: false,
+    singleColumn: debitCol === creditCol,
+    lines,
+    totalDebit: round2(lines.reduce((a, l) => a + l.debit, 0)),
+    totalCredit: round2(lines.reduce((a, l) => a + l.credit, 0)),
+  };
+}
+
+/** "Profit before tax" or "Total assets" on the sheet: financial statements, not a trial balance. */
+function isStatements(g: Grid): boolean {
+  return g.rows.some((row) => row.some((c) => typeof c === 'string' && (PBT_RE.test(norm(c)) || TOTAL_ASSETS_RE.test(norm(c)))));
+}
+
+/**
+ * FinApt change: certainly a trial balance: account names with a debit and a credit column next to each other, and
+ * no date column (that would be a ledger). What the accounts are called, "VAT" included, does not matter.
+ */
+function isClearTb(g: Grid): boolean {
   const header = findDebitCreditHeader(g);
-  if (!header) return extractSingleColumnTb(g);
+  if (!header || g.rows[header.row].some((c) => GL_TESTS.date.test(norm(c)) || REG_TESTS.trn.test(norm(c)) || REG_TESTS.number.test(norm(c)))) return false;
+  return !!extractTb(g);
+}
+
+export function extractTb(g: Grid, loose = false): TbData | undefined {
+  const header = findDebitCreditHeader(g);
+  if (!header) return extractSingleColumnTb(g) ?? (isStatements(g) ? undefined : extractTbByShape(g, loose));
   const first = header.pairs[0];
   const last = header.pairs[header.pairs.length - 1];
   const dataStart = header.row + 1;
@@ -810,13 +916,15 @@ type SheetKind = 'rp' | 'vat' | 'sales' | 'purchases' | 'imports' | 'gl' | 'tb' 
 
 /** What one sheet holds. Registers come before the ledger test, which would also accept their date and amount columns. */
 function sheetKind(g: Grid): SheetKind {
+  // FinApt change: a trial balance is decided by its shape, before anything looks for VAT words.
+  if (isClearTb(g)) return 'tb';
   if (extractRelatedParties(g)) return 'rp';
   if (extractImports(g)) return 'imports';
   const reg = extractRegister(g);
   if (reg) return reg.kind;
   if (extractVat(g)) return 'vat';
   if (extractGl(g)) return 'gl';
-  if (findDebitCreditHeader(g) || findSingleColumnHeader(g)) return 'tb';
+  if (findDebitCreditHeader(g) || findSingleColumnHeader(g) || extractTb(g)) return 'tb';
   return 'other';
 }
 
@@ -844,7 +952,7 @@ export function extractFromGrids(allGrids: Grid[], fileName: string, forced?: Fi
   let tb: TbData | undefined;
   if (want('tb')) {
     for (const g of pick('tb')) {
-      tb = extractTb(g);
+      tb = extractTb(g, forced !== undefined && kinds[grids.indexOf(g)] === 'other');
       if (tb) break;
     }
   }
@@ -906,6 +1014,10 @@ export function extractFromGrids(allGrids: Grid[], fileName: string, forced?: Fi
   else if (rp) detected = 'rp';
   else if (fs) detected = 'fs';
 
+  // FinApt change: never guess "VAT" when another sheet is a list of accounts that could not be read. Ask instead.
+  const unreadAccounts = !forced && !tb && !fs?.pbt && (detected === 'vat' || detected === 'vatdata') && grids.some((g, i) => kinds[i] === 'other' && !isStatements(g) && accountList(g)?.bothKinds);
+  if (unreadAccounts) detected = 'unknown';
+
   // What each sheet was read as.
   const fsSheets = new Set([fs?.pbt?.ref.sheet, fs?.revenue?.ref.sheet, fs?.totalAssets?.ref.sheet, fs?.totalEquityLiabilities?.ref.sheet]);
   const sheets: SheetInfo[] = allGrids.map((g) => {
@@ -920,7 +1032,7 @@ export function extractFromGrids(allGrids: Grid[], fileName: string, forced?: Fi
   if (errors.length) warnings.push(`${errors.length} cell(s) show a formula error such as #REF!.`);
   if (detected === 'unknown') {
     // A type picked by hand that the file does not hold is not the same as an unrecognised file.
-    warnings.push(forced ? `Nothing of the type you chose (“${FILE_KIND_LABELS[forced]}”) was found in this file.` : 'File type not recognised. Pick the type from the list.');
+    warnings.push(forced ? `Nothing of the type you chose (“${FILE_KIND_LABELS[forced]}”) was found in this file.` : 'It is not clear what this file is, so nothing is read from it until you choose.');
   }
 
   return {

@@ -51,6 +51,11 @@
     scroll-padding-top: 200px;
   }
 
+  /* FinApt (10 Dec 2026): "Change" beside a line of the working */
+  .calc .change-line {
+    margin-left: 8px;
+  }
+
   /* inside the app's white panel: no second page width or side padding */
   .calc .header-inner,
   .calc .nav-inner,

@@ -9,6 +9,7 @@ import { parseAedToFils } from "../money";
 import { daysInMonth } from "../tax-rules/dates";
 import { parseLooseDate } from "./dates";
 import type { Cell, SheetData } from "./types";
+import { mergeWork, parseVatPeriod, splitServices, suggestOwner, suggestService, suggestWorkState, WORK_STATES, type ImportWork, type WorkState } from "./work";
 
 export const IMPORT_FIELDS = {
   skip: "Don't import",
@@ -29,19 +30,34 @@ export const IMPORT_FIELDS = {
   contact_name: "Contact name",
   contact_email: "Contact email",
   contact_phone: "Contact phone",
+  vat_period: "VAT period (e.g. Quarterly, Feb)",
+  owner: "Account owner",
+  services: "Service(s)",
+  work_status: "Work status",
+  event_date: "Date the deadline counts from",
+  work_deadline: "Legal deadline",
   notes: "Notes",
 } as const;
 
 export type ImportField = keyof typeof IMPORT_FIELDS;
-export const ENUM_FIELDS = ["legal_form", "client_type", "tax_treatment", "status"] as const;
+/** Columns whose words a person matches to the app's own choices. */
+export const ENUM_FIELDS = ["legal_form", "client_type", "tax_treatment", "status", "services", "work_status", "owner"] as const;
 export type EnumField = (typeof ENUM_FIELDS)[number];
 
-export const ENUM_OPTIONS: Record<EnumField, readonly string[]> = {
+/** The fixed choices; services and staff come from the database (ImportLookups). */
+export const ENUM_OPTIONS: Record<Exclude<EnumField, "services" | "owner">, readonly string[]> = {
   legal_form: LEGAL_FORMS,
   client_type: CLIENT_TYPES,
   tax_treatment: TAX_TREATMENTS,
   status: CLIENT_STATUSES,
+  work_status: WORK_STATES,
 };
+
+export interface ImportLookups {
+  services: { code: string; name: string; shortName: string }[];
+  staff: { value: string; label: string }[];
+}
+const NO_LOOKUPS: ImportLookups = { services: [], staff: [] };
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -50,11 +66,22 @@ export function suggestField(header: string): ImportField {
   const h = norm(header);
   if (/\b(client|clinet|company|customer)\b.*\bname\b|^name$/.test(h)) return "legal_name";
   if (/trade name/.test(h)) return "trade_name";
+  // an invoice's or a payment's own status is never the work's status
+  if (/\binvoice\b|\bpayment\b/.test(h)) return "skip";
+  if (/client status/.test(h)) return "status";
+  if (/follow up/.test(h)) return "notes";
+  if (/account (owner|manager)|^owner$|assigned to|responsible/.test(h)) return "owner";
+  if (/\bvat\b.*\bperiod\b/.test(h)) return "vat_period";
+  if (/^services?\b|\bservices? (code|type)/.test(h)) return "services";
+  if (/incorporation|cessation|deadline counts from|event date/.test(h)) return "event_date";
+  if (/\bdue date\b|legal deadline|last date to apply/.test(h)) return "work_deadline";
+  if (/work status|deregistration status|^status$|^status submission$/.test(h)) return "work_status";
   if (/client type|legal form|entity type|person type/.test(h)) return "legal_form";
   if (/tax treatment/.test(h)) return "tax_treatment";
   if (/\bvat\b.*\btrn\b|\btrn\b.*\bvat\b/.test(h)) return "vat_trn";
   if (/\b(ct|corporate tax)\b.*\btrn\b|^trn$|tax registration number/.test(h)) return "ct_trn";
   if (/licen[cs]e (no|number|num)/.test(h)) return "trade_license_no";
+  if (/licen[cs]e type/.test(h)) return "client_type";
   if (/licen[cs]e expir/.test(h)) return "trade_license_expiry";
   if (/tax year|financial year/.test(h)) return "financial_year";
   if (/taxable sales/.test(h)) return "taxable_sales_aed";
@@ -68,9 +95,15 @@ export function suggestField(header: string): ImportField {
 }
 
 /** Best guess for a value in a choice field; null = staff must choose (we never guess silently). */
-export function suggestEnumValue(field: EnumField, raw: string): string | null {
+export function suggestEnumValue(field: EnumField, raw: string, lookups: ImportLookups = NO_LOOKUPS): string | null {
   const v = norm(raw);
   switch (field) {
+    case "services":
+      return suggestService(raw, lookups.services);
+    case "work_status":
+      return suggestWorkState(raw);
+    case "owner":
+      return suggestOwner(raw, lookups.staff);
     case "legal_form":
       if (/juridical|company|llc|limited/.test(v)) return "juridical_person";
       if (/natural|individual/.test(v)) return "natural_person";
@@ -84,7 +117,7 @@ export function suggestEnumValue(field: EnumField, raw: string): string | null {
       if (/^standard$/.test(v)) return "standard";
       return null; // e.g. "SRR": ask the tax team
     case "client_type":
-      if (/mainland/.test(v)) return "mainland";
+      if (/main ?land/.test(v)) return "mainland";
       if (/qfzp|qualifying/.test(v)) return "qfzp";
       if (/free ?zone|\bfz/.test(v)) return "free_zone";
       if (/individual|natural/.test(v)) return "individual";
@@ -126,6 +159,9 @@ export interface ImportClientRecord {
   financial_year_end_day: number | null;
   last_12m_revenue_fils: number | null;
   last_12m_taxable_sales_fils: number | null;
+  vat_tax_period: "monthly" | "quarterly" | null;
+  vat_period_start_month: number | null;
+  owner_id: string | null;
   address: string | null;
   notes: string | null;
 }
@@ -144,6 +180,10 @@ export interface Candidate {
   client: ImportClientRecord;
   contacts: ImportContact[];
   rowNumbers: number[];
+  /** "CTR TY 24: rows 2, 9" for each sheet the client is on */
+  from: string[];
+  /** the client's services and open work, one entry per service */
+  work: ImportWork[];
   status: CandidateStatus;
   messages: string[];
 }
@@ -182,25 +222,36 @@ export function distinctEnumValues(sheet: SheetData, mapping: ColumnMapping): Pa
     const set = new Set<string>();
     for (const r of sheet.rows) {
       const v = text(r.cells[col]);
-      if (v) set.add(v);
+      // one cell can name several services ("CTR Filing/ CT DEREGISTRATION")
+      if (v) for (const part of field === "services" ? splitServices(v) : [v]) set.add(part);
     }
     out[field as EnumField] = [...set].sort();
   });
   return out;
 }
 
-export function defaultValueMaps(values: Partial<Record<EnumField, string[]>>): ValueMaps {
+export function defaultValueMaps(values: Partial<Record<EnumField, string[]>>, lookups: ImportLookups = NO_LOOKUPS): ValueMaps {
   const maps: ValueMaps = {};
   for (const field of ENUM_FIELDS) {
     const list = values[field];
     if (!list) continue;
-    maps[field] = Object.fromEntries(list.map((v) => [v, suggestEnumValue(field, v)]));
+    maps[field] = Object.fromEntries(list.map((v) => [v, suggestEnumValue(field, v, lookups)]));
   }
   return maps;
 }
 
-/** Turns mapped rows into client candidates, merging rows that are the same client. */
-export function buildCandidates(sheet: SheetData, mapping: ColumnMapping, valueMaps: ValueMaps): Candidate[] {
+/** A sheet about one kind of work ("CT Registration"): its rows need no service column. */
+export function suggestSheetService(sheet: SheetData, mapping: ColumnMapping, lookups: ImportLookups): string | null {
+  if (mapping.includes("services")) return null;
+  // the tracker's yearly return sheets are called "CTR TY 25"
+  return suggestService(sheet.name, lookups.services);
+}
+
+/**
+ * Turns mapped rows into client candidates, merging rows that are the same client.
+ * `sheetService` = the service every row of this sheet is about, when there is no service column.
+ */
+export function buildCandidates(sheet: SheetData, mapping: ColumnMapping, valueMaps: ValueMaps, sheetService: string | null = null): Candidate[] {
   const byKey = new Map<string, Candidate>();
   const order: string[] = [];
 
@@ -231,6 +282,24 @@ export function buildCandidates(sheet: SheetData, mapping: ColumnMapping, valueM
     const expiryRaw = get("trade_license_expiry");
     const expiry = parseLooseDate(expiryRaw ?? null);
     if (expiryRaw !== undefined && expiryRaw !== null && !expiry) messages.push(`Row ${row.rowNumber}: couldn't read the licence expiry date "${String(expiryRaw)}".`);
+    const vatPeriod = parseVatPeriod(get("vat_period") ?? null);
+    if (vatPeriod && "unclear" in vatPeriod) messages.push(`Row ${row.rowNumber}: couldn't read the VAT period "${vatPeriod.unclear}". Write Monthly, or Quarterly with its first month (Quarterly, Feb).`);
+    const vat = vatPeriod && !("unclear" in vatPeriod) ? vatPeriod : null;
+
+    // the row's services: its own column, or the service the whole sheet is about
+    const codes: string[] = [];
+    const servicesRaw = text(get("services"));
+    for (const part of servicesRaw ? splitServices(servicesRaw) : []) {
+      const code = valueMaps.services?.[part];
+      if (code) codes.push(code);
+      else messages.push(`Row ${row.rowNumber}: no service chosen for "${part}", so it isn't set up.`);
+    }
+    if (!servicesRaw && sheetService && !mapping.includes("services")) codes.push(sheetService);
+    const stateRaw = text(get("work_status"));
+    const state = stateRaw ? ((valueMaps.work_status?.[stateRaw] ?? null) as WorkState | null) : "open";
+    if (codes.length > 0 && state === null) messages.push(`Row ${row.rowNumber}: no choice made for the status "${stateRaw}", so its work isn't set up.`);
+    const work: ImportWork[] =
+      state === null ? [] : codes.map((code) => ({ code, state, event_date: parseLooseDate(get("event_date") ?? null), deadline: parseLooseDate(get("work_deadline") ?? null) }));
 
     const client: ImportClientRecord = {
       legal_name: name ?? "",
@@ -247,6 +316,9 @@ export function buildCandidates(sheet: SheetData, mapping: ColumnMapping, valueM
       financial_year_end_day: fy?.day ?? null,
       last_12m_revenue_fils: aedToFils(get("revenue_aed")),
       last_12m_taxable_sales_fils: aedToFils(get("taxable_sales_aed")),
+      vat_tax_period: vat?.period ?? null,
+      vat_period_start_month: vat?.startMonth ?? null,
+      owner_id: enumValue("owner"),
       address: text(get("address")),
       // several columns can feed the notes (e.g. "Nature of Amendment" and "Remarks")
       notes:
@@ -276,6 +348,8 @@ export function buildCandidates(sheet: SheetData, mapping: ColumnMapping, valueM
         client,
         contacts: contact ? [contact] : [],
         rowNumbers: [row.rowNumber],
+        from: [],
+        work,
         status: client.legal_name ? "new" : "invalid",
         messages: client.legal_name ? messages : [...messages, `Row ${row.rowNumber}: no client name.`],
       });
@@ -284,6 +358,7 @@ export function buildCandidates(sheet: SheetData, mapping: ColumnMapping, valueM
     }
     // same client on several rows: keep the first value, fill gaps from later rows
     existing.rowNumbers.push(row.rowNumber);
+    existing.work = mergeWork([...existing.work, ...work]);
     existing.messages.push(...messages);
     if (key.startsWith("ct:") || key.startsWith("vat:") || key.startsWith("lic:")) {
       if (client.legal_name && normName(client.legal_name) !== normName(existing.client.legal_name)) {
@@ -302,7 +377,52 @@ export function buildCandidates(sheet: SheetData, mapping: ColumnMapping, valueM
       existing.contacts.push({ ...contact, is_primary: existing.contacts.length === 0 });
     }
   }
-  return order.map((k) => byKey.get(k) as Candidate);
+  return order.map((k) => {
+    const c = byKey.get(k) as Candidate;
+    return { ...c, work: mergeWork(c.work), from: [`${sheet.name}: ${c.rowNumbers.length === 1 ? "row" : "rows"} ${c.rowNumbers.join(", ")}`] };
+  });
+}
+
+const hasId = (c: ImportClientRecord) => Boolean(c.ct_trn || c.vat_trn || c.trade_license_no);
+
+/**
+ * The same client on several sheets becomes one: by TRN or licence number, or by name when one of
+ * the two has no number. Two clients with the same name and DIFFERENT numbers stay apart.
+ */
+export function mergeCandidates(lists: readonly Candidate[][]): Candidate[] {
+  const out: Candidate[] = [];
+  for (const [i, list] of lists.entries()) {
+    for (const c of list) {
+      const same = i === 0 || c.status === "invalid" ? undefined : sameClient(out, c);
+      if (!same) {
+        // a name that is its own key can only be used once in the list
+        out.push({ ...c, key: out.some((o) => o.key === c.key) ? `${c.key}#${i}` : c.key });
+        continue;
+      }
+      for (const k of Object.keys(c.client) as (keyof ImportClientRecord)[]) {
+        if (same.client[k] === null || same.client[k] === "") (same.client as unknown as Record<string, unknown>)[k] = c.client[k];
+      }
+      if (c.client.notes && same.client.notes && !same.client.notes.includes(c.client.notes)) same.client.notes = `${same.client.notes} · ${c.client.notes}`;
+      for (const contact of c.contacts) if (!same.contacts.some((x) => x.email === contact.email)) same.contacts.push({ ...contact, is_primary: same.contacts.length === 0 });
+      same.work = mergeWork([...same.work, ...c.work]);
+      same.from.push(...c.from);
+      same.messages.push(...c.messages);
+      if (c.status === "duplicate") same.status = "duplicate";
+    }
+  }
+  return out;
+}
+
+function sameClient(list: Candidate[], c: Candidate): Candidate | undefined {
+  const byId = list.find(
+    (o) =>
+      (c.client.ct_trn && o.client.ct_trn === c.client.ct_trn) ||
+      (c.client.vat_trn && o.client.vat_trn === c.client.vat_trn) ||
+      (c.client.trade_license_no && o.client.trade_license_no?.toLowerCase() === c.client.trade_license_no.toLowerCase()),
+  );
+  if (byId) return byId;
+  const named = list.filter((o) => o.status !== "invalid" && normName(o.client.legal_name) === normName(c.client.legal_name));
+  return named.length === 1 && named[0] && (!hasId(c.client) || !hasId(named[0].client)) ? named[0] : undefined;
 }
 
 /** Flags candidates whose TRN or licence number already belongs to a client in the app. */

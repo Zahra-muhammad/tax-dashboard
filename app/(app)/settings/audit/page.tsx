@@ -16,6 +16,7 @@ const rowSchema = z.object({
   user_id: z.uuid().nullable(),
   before: z.record(z.string(), z.unknown()).nullable(),
   after: z.record(z.string(), z.unknown()).nullable(),
+  via: z.string().nullable(),
 });
 
 export default async function AuditPage() {
@@ -24,7 +25,7 @@ export default async function AuditPage() {
 
   const supabase = await createClient();
   const [logRes, peopleRes] = await Promise.all([
-    supabase.from("audit_log").select("id, at, action, entity, user_id, before, after").order("at", { ascending: false }).limit(100),
+    supabase.from("audit_log").select("id, at, action, entity, user_id, before, after, via").order("at", { ascending: false }).limit(100),
     supabase.from("profiles").select("id, full_name"),
   ]);
   if (logRes.error) throw logRes.error;
@@ -37,7 +38,7 @@ export default async function AuditPage() {
   return (
     <Card>
       <CardHeader title="Latest 100 changes" subtitle="Every create, update, stage change, reassignment, approval and ID-number view. Nobody can edit or delete this log." />
-      <HistoryList rows={rows} showEntity />
+      <HistoryList rows={rows} showEntity names={names} />
     </Card>
   );
 }

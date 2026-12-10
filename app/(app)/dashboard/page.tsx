@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import { markAllReadAction } from "./actions";
+import { markAllReadAction } from "../notifications/actions";
 import { DashboardView, type FeedItem } from "@/components/dashboard/DashboardView";
 import { getCurrentUser } from "@/lib/auth/session";
 import { loadDashboard } from "@/lib/data/dashboard";
 import { createClient } from "@/lib/supabase/server";
-import { rowsOf } from "@/lib/data/must";
+import { loadNotifications } from "@/lib/notifications/data";
+import { openLink } from "@/lib/notifications/types";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -14,21 +15,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   // Staff see their own work; Head and Admin see everyone's, with a toggle.
   const mine = user.role === "staff" || sp.scope === "mine";
   const supabase = await createClient();
-  const [{ dashboard, ctx, tasks }, notes, reads] = await Promise.all([
+  const [{ dashboard, ctx, tasks }, notes] = await Promise.all([
     loadDashboard(supabase, user, mine),
-    supabase.from("notifications").select("id, user_id, kind, title, body, link, read_at, created_at").is("archived_at", null).order("created_at", { ascending: false }).limit(15),
-    supabase.from("notification_reads").select("notification_id").eq("user_id", user.id),
+    loadNotifications(supabase, "all", 15),
   ]);
-  const readSet = new Set(rowsOf(reads).map((r) => String(r.notification_id)));
-  const feed: FeedItem[] = rowsOf(notes).map((n) => ({
-    id: String(n.id),
-    kind: String(n.kind),
-    title: String(n.title),
-    body: n.body ? String(n.body) : null,
-    link: n.link ? String(n.link) : null,
-    created_at: String(n.created_at),
-    unread: n.user_id ? !n.read_at : !readSet.has(String(n.id)),
-  }));
+  const feed: FeedItem[] = notes.map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, href: openLink(n.link, user.role), created_at: n.created_at, unread: n.unread }));
 
   return (
     <DashboardView

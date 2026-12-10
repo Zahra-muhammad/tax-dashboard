@@ -25,6 +25,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   payments: "Payments",
   email: "Email",
   security: "Security",
+  assistant: "Assistant",
 };
 
 export default async function GeneralSettingsPage() {

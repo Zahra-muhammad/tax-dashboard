@@ -6,7 +6,7 @@ import * as XLSX from 'xlsx';
 import { SETTING_INFO, formatSetting } from './settings';
 import type { Workspace } from './types';
 import { CATEGORY_MAP, INPUT_VAT_LABELS, REGISTRANT_LABELS, refText } from './types';
-import { fmtDate, round2, sum } from './util';
+import { fmtDate, num, round2, sum } from './util';
 import { SUPPLY_LABELS } from './vat';
 import { currencyText } from './currency';
 import type { Evaluation } from './workspace';
@@ -33,6 +33,11 @@ function sheet(rows: Row[], widths: number[], moneyCols: number[] = [], headerRo
   return ws;
 }
 
+/** "42,500.00 debit" */
+function balanceWords(balance: number): string {
+  return `${num(Math.abs(balance), 2)} ${balance >= 0 ? 'debit' : 'credit'}`;
+}
+
 export function computationRows(ws: Workspace, ev: Evaluation): Row[] {
   const r = ev.result;
   const rows: Row[] = [
@@ -44,9 +49,9 @@ export function computationRows(ws: Workspace, ev: Evaluation): Row[] {
     ['Currency', currencyText(ws.currency), '', ''],
     [],
     ['Step', 'Description', 'Rule', 'AED'],
-    ['Step 1', `Profit before tax (${ev.pbtSource || 'not found'})`, '', r.pbt],
+    ['Step 1', `${r.startsAfterTax ? 'Profit after corporate tax' : 'Profit before tax'} (${ev.pbtSource || 'not found'})`, '', r.startProfit],
     ['Step 2', 'Add-backs', '', r.totalAddBacks],
-    ...r.addBacks.map((a): Row => ['', `${a.label}${a.account ? ` — ${a.account}` : ''}${a.source ? ` (${a.source})` : ''}`, a.ruleId, a.amount]),
+    ...r.addBacks.map((a): Row => ['', `${a.label}${a.account ? ` — ${a.account}` : ''}${a.source ? ` (${a.source})` : ''}${a.basis ? `. ${a.basis}` : ''}`, a.ruleId, a.amount]),
     ['Step 3', 'Exempt income and other deductions', '', -r.totalDeductions],
     ...r.deductions.map((d): Row => ['', `${d.label}${d.account ? ` — ${d.account}` : ''}${d.source ? ` (${d.source})` : ''}`, d.ruleId, -d.amount]),
     ['Step 4', 'Taxable income', '', r.taxableIncome],
@@ -60,6 +65,10 @@ export function computationRows(ws: Workspace, ev: Evaluation): Row[] {
           ['', 'Corporate tax payable', '', r.tax],
         ] as Row[])
       : ([['Step 6', 'Corporate tax', '', r.tax]] as Row[])),
+    // FinApt change: the VAT and tax lines that change nothing, with the reason.
+    ...(r.noEffect.length
+      ? ([[], ['', 'VAT and tax lines with no effect on taxable income', '', null], ...r.noEffect.map((l): Row => ['', `  ${l.account}${l.source ? ` (${l.source})` : ''}: ${balanceWords(l.balance)}. ${l.reason}`, '', null])] as Row[])
+      : []),
     [],
     ['', 'Total revenue for SBR / QFZP tests', '', r.ctRevenue.total],
     ['', '  Revenue', '', r.ctRevenue.revenue],

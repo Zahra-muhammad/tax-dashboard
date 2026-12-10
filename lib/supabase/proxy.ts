@@ -16,6 +16,8 @@ import { previewEnabled, publicEnvOrNull } from "@/lib/env";
 export { IDLE_COOKIE } from "@/lib/auth/idle";
 const PUBLIC_PATHS = ["/login", "/forgot-password", "/auth/confirm", "/setup"];
 const MFA_PATH = "/login/mfa";
+/** asked for by the page itself, not by the person */
+const BACKGROUND_PATHS = ["/api/notifications"];
 
 function isPublic(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || (pathname.startsWith(`${p}/`) && !pathname.startsWith(MFA_PATH)));
@@ -108,8 +110,9 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
 
   if (pathname === "/login" || pathname === "/") return redirect("/dashboard");
 
-  // remember activity (at most once a minute)
-  if (now - last > 60_000) {
+  // Remember activity (at most once a minute). The bell asks for news by itself, with nobody at the
+  // desk: that never counts as activity, or an open tab would stay logged in for ever.
+  if (now - last > 60_000 && !BACKGROUND_PATHS.includes(pathname)) {
     response.cookies.set(IDLE_COOKIE, String(now), idleCookieOptions());
   }
   return response;

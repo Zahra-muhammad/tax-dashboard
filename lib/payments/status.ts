@@ -32,7 +32,7 @@ const WAITING: Record<string, string> = {
   closed: "the work to be completed",
   draft_sent: "the draft to go to the client",
   retainer: "the next retainer date",
-  manual: "someone to set it up",
+  manual: "the date chosen for it",
 };
 
 /** When "Raise invoice" appears, based on the payment term's trigger. */

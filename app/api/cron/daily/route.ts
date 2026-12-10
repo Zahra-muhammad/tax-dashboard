@@ -3,6 +3,7 @@ import { isCronRequest } from "@/lib/auth/cron";
 import { sendQueuedNow } from "@/lib/email/queue";
 import { runJobsNow } from "@/lib/jobs/run";
 import { logError } from "@/lib/log-error";
+import { queueInstantEmails } from "@/lib/notifications/deliver";
 import { adminClientForCron } from "@/lib/supabase/admin";
 import { dubaiToday } from "@/lib/tax-rules/dates";
 
@@ -14,7 +15,10 @@ export async function GET(request: Request) {
   try {
     // the jobs run as the limited finapt_jobs database role (JOBS_DB_URL)
     const results = await runJobsNow(dubaiToday());
-    const emails = await sendQueuedNow(adminClientForCron(request));
+    const admin = adminClientForCron(request);
+    // staff who want notifications by email straight away, then everything that is queued
+    await queueInstantEmails(admin).catch((error: unknown) => logError(error, { where: "cron daily: notification emails" }));
+    const emails = await sendQueuedNow(admin);
     return NextResponse.json({ date: dubaiToday(), results, emails });
   } catch (error) {
     logError(error, { where: "cron daily" });

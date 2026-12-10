@@ -165,3 +165,29 @@ test.describe("payments", () => {
     expect(headers["E-invoicing fees"]).toEqual(["Client", "Provider", "Status", "Fee owed to FinApt (AED)", "Received on"]);
   });
 });
+
+test("Staff make an invoice by hand, without a proposal, check it and change it while it waits", async ({ page }) => {
+  const client = await invoiceClient("Own Invoice LLC");
+  await logIn(page, "staff1");
+  await page.goto("/payments");
+  await page.getByRole("link", { name: "New invoice" }).click();
+  await expect(page).toHaveURL(/\/payments\/new/, { timeout: 30_000 });
+  await page.getByLabel("Client", { exact: true }).selectOption({ label: client.name });
+  await page.getByLabel("What the invoice is for").fill("VAT advice for November");
+  await page.getByLabel("Amount before VAT (AED)").fill("3,500");
+  await expect(page.getByTestId("invoice-total")).toContainText("AED 3,675");
+  await page.getByRole("button", { name: "Save and check" }).click();
+
+  // saved as "to raise": it has no number yet and nothing went to the client
+  await expect(page).toHaveURL(/\/payments\/[0-9a-f-]{36}\?saved=1/, { timeout: 30_000 });
+  await expect(raiseButton(page)).toBeVisible();
+  const id = /\/payments\/([0-9a-f-]{36})/.exec(page.url())?.[1] ?? "";
+  const row = async () => (await testAdmin().from("invoices").select("status, invoice_no, trigger_event, amount_fils, vat_fils, total_fils").eq("id", id).single()).data;
+  expect(await row()).toEqual({ status: "to_raise", invoice_no: null, trigger_event: "manual", amount_fils: 350_000, vat_fils: 17_500, total_fils: 367_500 });
+
+  await page.getByRole("link", { name: "Change" }).click();
+  await page.getByLabel("Amount before VAT (AED)").fill("4000");
+  await page.getByRole("button", { name: "Save and check" }).click();
+  await expect(page).toHaveURL(/\/payments\/[0-9a-f-]{36}\?saved=1/, { timeout: 30_000 });
+  expect(await row()).toMatchObject({ status: "to_raise", invoice_no: null, total_fils: 420_000 });
+});

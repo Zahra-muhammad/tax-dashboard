@@ -7,11 +7,12 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { listHtml } from "@/lib/email/render";
 import { queueClientEmail } from "@/lib/email/queue";
 import { fmtDate } from "@/lib/format";
-import { friendlyError, logError } from "@/lib/log-error";
+import { friendlyError } from "@/lib/log-error";
+import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { createClient } from "@/lib/supabase/server";
-import { deadlineForService, expectedEnd } from "@/lib/tasks/deadline";
-import { dubaiToday, isIsoDate, isoDate } from "@/lib/tax-rules/dates";
-import { financialYearEnding, vatPeriodContaining } from "@/lib/tax-rules/periods";
+import { createTaskFrom } from "@/lib/tasks/create";
+import { deadlineForService } from "@/lib/tasks/deadline";
+import { dubaiToday, isIsoDate } from "@/lib/tax-rules/dates";
 
 export interface TaskActionState {
   ok?: boolean;
@@ -57,70 +58,21 @@ export async function createTaskAction(_prev: TaskActionState, formData: FormDat
   const parsed = createSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors, error: "Please check the highlighted fields." };
   const f = parsed.data;
-  const supabase = await createClient();
-
-  const [{ data: service }, { data: client }] = await Promise.all([
-    supabase.from("services").select("code, enabled, tax").eq("id", f.service_id).maybeSingle(),
-    supabase.from("clients").select("vat_tax_period, vat_period_start_month").eq("id", f.client_id).maybeSingle(),
-  ]);
-  if (!service?.enabled) return { error: "This service is switched off or on hold." };
-
-  // the tax period, for returns
-  let periodStart: string | null = null;
-  let periodLabel: string | null = null;
-  if (f.period_end) {
-    if (service.code === "CT-1.4") {
-      const p = financialYearEnding(isoDate(f.period_end));
-      periodStart = p.start;
-      periodLabel = p.label;
-    } else if (service.code === "VAT-2.4" && client?.vat_tax_period) {
-      const p = vatPeriodContaining(isoDate(f.period_end), client.vat_tax_period as "monthly" | "quarterly", Number(client.vat_period_start_month ?? 1));
-      periodStart = p.start;
-      periodLabel = p.label;
-    }
-  }
-
-  const computed = await deadlineForService(supabase, f.service_id, { periodEnd: f.period_end, eventDate: f.event_date });
-  if (!computed) return { error: "Service not found." };
-  let legalDeadline: string | null = null;
-  let source: "rule" | "manual" | "none" = "none";
-  let ruleKey: string | null = null;
-  if (f.manual_deadline) {
-    legalDeadline = f.manual_deadline;
-    source = "manual";
-  } else if (computed.result.kind === "date") {
-    legalDeadline = computed.result.date;
-    source = "rule";
-    ruleKey = computed.result.ruleKey;
-  }
-  const today = dubaiToday();
-  const assignee = user.role === "staff" ? user.id : (f.assignee_id ?? user.id);
-
-  const { data, error } = await supabase.rpc("create_task", {
-    p: {
-      client_id: f.client_id,
-      service_id: f.service_id,
-      period_label: periodLabel,
-      period_start: periodStart,
-      period_end: f.period_end ?? null,
-      event_date: f.event_date ?? null,
-      assignee_id: assignee,
-      reviewer_id: f.reviewer_id ?? null,
-      legal_deadline: legalDeadline,
-      legal_deadline_source: source,
-      legal_deadline_rule_key: ruleKey,
-      expected_end: expectedEnd(computed.info, today, legalDeadline ? isoDate(legalDeadline) : null),
-      started_at: today,
-      notes: f.notes ?? null,
-      fta_reference: f.fta_reference ?? null,
-    },
+  const created = await createTaskFrom(await createClient(), user, {
+    clientId: f.client_id,
+    serviceId: f.service_id,
+    periodEnd: f.period_end,
+    eventDate: f.event_date,
+    manualDeadline: f.manual_deadline,
+    assigneeId: f.assignee_id,
+    reviewerId: f.reviewer_id,
+    notes: f.notes,
+    ftaReference: f.fta_reference,
   });
-  if (error || !data) {
-    logError(error, { where: "create task" });
-    return { error: friendlyError(error) };
-  }
+  if ("error" in created) return { error: created.error };
+  emailNotificationsSoon();
   revalidatePath("/my-work");
-  redirect(`/tasks/${String(data)}?created=1`);
+  redirect(`/tasks/${created.id}?created=1`);
 }
 
 // --------------------------------------------------------------- stage moves
@@ -130,6 +82,7 @@ export async function moveStageAction(taskId: string, stage: string, reason?: st
   const supabase = await createClient();
   const { error } = await supabase.rpc("move_task_stage", { p_task_id: taskId, p_stage: stage, p_reason: reason ?? null });
   if (error) return { error: friendlyError(error) };
+  emailNotificationsSoon();
 
   // finishing a filing or an approval: tell the client
   const { data: t } = await supabase
@@ -167,7 +120,6 @@ const detailsSchema = z.object({
   fta_reference: z.preprocess((v) => (v === "" ? null : v), z.string().max(80).nullable()),
   fta_query_reply_by: z.preprocess((v) => (v === "" ? null : v), z.string().refine(isIsoDate, "Use a real date.").nullable()),
   manual_deadline: optDate,
-  assignee_id: optUuid,
   reviewer_id: optUuid,
   notes: z.preprocess((v) => (v === "" ? null : v), z.string().max(4000).nullable()),
 });
@@ -189,7 +141,7 @@ export async function updateTaskDetailsAction(_prev: TaskActionState, formData: 
     changes.legal_deadline_rule_key = null;
   }
   if (user.role !== "staff") {
-    if (f.assignee_id) changes.assignee_id = f.assignee_id;
+    // the assignee changes only through Assign / Reassign (app/(app)/team/actions.ts)
     if (f.reviewer_id) changes.reviewer_id = f.reviewer_id;
   }
   const supabase = await createClient();
@@ -208,6 +160,7 @@ export async function toggleChecklistAction(itemId: string, received: boolean, t
     .update({ received, received_at: received ? new Date().toISOString() : null })
     .eq("id", z.uuid().parse(itemId));
   if (error) return { error: friendlyError(error) };
+  if (received) emailNotificationsSoon();
 
   // everything required now received? thank the client once
   if (received) {
@@ -251,6 +204,40 @@ export async function addCommentAction(_prev: TaskActionState, formData: FormDat
   if (error) return { error: friendlyError(error) };
   revalidatePath(`/tasks/${parsed.data.task_id}`);
   return { ok: true };
+}
+
+// ------------------------------------------------- remind a colleague (never a client)
+const reminderSchema = z.object({
+  taskIds: z.array(z.uuid()).min(1).max(10, "Remind about at most 10 tasks at a time."),
+  personId: z.uuid("Choose who to remind."),
+  note: z.string().trim().max(500, "Keep the message under 500 characters.").nullable(),
+});
+
+/**
+ * Puts a reminder about a task in a colleague's notifications (and by email when they chose that),
+ * and a comment on the task. Any staff member may do it; nothing goes to the client.
+ */
+export async function sendReminderAction(input: z.input<typeof reminderSchema>): Promise<TaskActionState & { ids?: string[] }> {
+  await getCurrentUser();
+  const p = reminderSchema.safeParse(input);
+  if (!p.success) return { error: p.error.issues[0]?.message ?? "Check the form." };
+  const supabase = await createClient();
+  const ids: string[] = [];
+  const problems: string[] = [];
+  let sent = 0;
+  for (const taskId of p.data.taskIds) {
+    const { data, error } = await supabase.rpc("send_internal_reminder", { p_task_id: taskId, p_person: p.data.personId, p_note: p.data.note });
+    if (error) problems.push(friendlyError(error));
+    else {
+      sent += 1;
+      if (data) ids.push(String(data)); // none when that person switched these off: the comment is still there
+      revalidatePath(`/tasks/${taskId}`);
+    }
+  }
+  if (sent === 0) return { error: problems[0] ?? "The reminder couldn't be sent." };
+  emailNotificationsSoon();
+  const off = ids.length === 0 ? " They have switched this kind of notification off, so it is only in the task’s comments." : "";
+  return { ok: true, ids, message: `${sent === 1 ? "Reminder sent." : `${sent} reminders sent.`}${off}${problems.length ? ` Not sent: ${[...new Set(problems)].join(" ")}` : ""}` };
 }
 
 // ------------------------------------------------------- skip / stop repeat

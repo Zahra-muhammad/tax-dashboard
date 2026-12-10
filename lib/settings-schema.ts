@@ -37,6 +37,7 @@ export const SETTING_KINDS: Record<string, SettingKind> = {
   company_phone: "text",
   email_sender_name: "text",
   email_reply_to: "text",
+  assistant_enabled: "boolean",
 };
 
 const positiveInt = z.coerce.number().int().min(0).max(100_000);

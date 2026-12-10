@@ -64,6 +64,9 @@ beforeAll(async () => {
   await db.query(`update public.clients set archived_at = now() where id = $1`, [testClient]);
   // a notification the daily job wrote for a demo login (not in the demo registry)
   await db.query(`insert into public.notifications (user_id, kind, title) values ($1, 'test', 'For a demo login')`, [priya]);
+  // a reminder a demo login sent to a real person, and its chat with the assistant
+  await db.query(`insert into public.notifications (user_id, kind, title, sent_by) values ($1, 'internal_reminder', 'From a demo login', $2)`, [realAdmin, priya]);
+  await db.query(`insert into public.assistant_turns (user_id, question, reply, outcome) values ($1, 'hello', '{}'::jsonb, 'answered')`, [priya]);
 
   // real data: a real client someone gave to a demo staff member
   realClient = (await db.query<{ id: string }>(`insert into public.clients (legal_name, owner_id) values ('Real Client LLC', $1) returning id`, [priya])).rows[0]?.id as string;
@@ -99,7 +102,7 @@ describe("npm run seed:reset with test data and real data", () => {
     expect(result.files).toEqual([`clients/${testClient}/11111111-1111-1111-1111-111111111111.xlsx`]);
 
     expect(await n(`select count(*)::int as n from public.clients where id = $1`, [testClient])).toBe(0);
-    for (const table of ["tasks", "calculations", "calculation_lines", "client_documents", "communications", "notifications", "demo_rows"]) {
+    for (const table of ["tasks", "calculations", "calculation_lines", "client_documents", "communications", "notifications", "assistant_turns", "demo_rows"]) {
       expect(await n(`select count(*)::int as n from public.${table}`), table).toBe(0);
     }
     expect(await n(`select count(*)::int as n from public.clients`)).toBe(1);

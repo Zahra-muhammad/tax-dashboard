@@ -60,7 +60,7 @@ describe("every table", () => {
     const r = await db.query<{ relname: string }>(
       `select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public' and c.relkind = 'r'
-         and c.relname not in ('audit_log', 'demo_rows', 'number_counters', 'login_attempts', 'job_runs', 'notification_reads', 'email_outbox', 'notifications', 'reminders')
+         and c.relname not in ('audit_log', 'demo_rows', 'number_counters', 'login_attempts', 'job_runs', 'notification_reads', 'email_outbox', 'notifications', 'reminders', 'assistant_turns', 'assistant_chunks')
          and not exists (
            select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
            where t.tgrelid = c.oid and not t.tgisinternal and p.proname = 'audit_row_change'

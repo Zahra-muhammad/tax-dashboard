@@ -101,15 +101,21 @@ describe('end to end on the sample files', () => {
     expect(ev.result.pbt).toBe(410_000);
     expect(ev.pbtSource).toBe('P&L!C9');
     // "Professional fees" has no invoice: flagged, and not added back until staff answer.
-    expect(ev.result.totalAddBacks).toBe(37_500);
-    expect(ev.result.taxableIncome).toBe(397_500);
-    expect(ev.result.tax).toBe(2_025);
+    // FinApt change (10 Dec 2026): the AED 3,000 of VAT inside Office expenses is part of the cost, so it is asked
+    // about, not added back (it was: 37,500 / 397,500 / 2,025).
+    expect(ev.result.totalAddBacks).toBe(34_500);
+    expect(ev.result.taxableIncome).toBe(394_500);
+    expect(ev.result.tax).toBe(1_755);
+    const couldRecover = evaluate({ ...ws, answers: { 'office expenses::hidden-vat': { vatRecoverable: 'yes' } } }, gl);
+    expect(couldRecover.result.totalAddBacks).toBe(37_500);
+    expect(couldRecover.result.taxableIncome).toBe(397_500);
+    expect(couldRecover.result.tax).toBe(2_025);
     expect(ev.flags.find((f) => f.key === 'AB-14:professional fees')?.message).toContain('Supporting evidence missing');
 
     const noEvidence = evaluate({ ...ws, answers: { 'professional fees': { supportEvidence: 'none' } } }, gl);
-    expect(noEvidence.result.totalAddBacks).toBe(62_500);
-    expect(noEvidence.result.taxableIncome).toBe(422_500);
-    expect(noEvidence.result.tax).toBe(4_275);
+    expect(noEvidence.result.totalAddBacks).toBe(59_500);
+    expect(noEvidence.result.taxableIncome).toBe(419_500);
+    expect(noEvidence.result.tax).toBe(4_005);
     expect(noEvidence.flags.some((f) => f.id === 'AB-14')).toBe(false);
   });
 

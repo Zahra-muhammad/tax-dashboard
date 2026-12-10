@@ -7,6 +7,7 @@ import { DOC_TYPES } from "@/lib/clients/schema";
 import { getCurrentUser } from "@/lib/auth/session";
 import { ALLOWED_DOCUMENT_TYPES, DOCUMENT_BUCKET, documentProblem, expiryProblem, isClientDocumentPath } from "@/lib/documents";
 import { friendlyError, logError } from "@/lib/log-error";
+import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { createClient } from "@/lib/supabase/server";
 
 const prepareSchema = z.object({
@@ -79,6 +80,7 @@ export async function recordDocument(input: z.infer<typeof recordSchema>): Promi
       .from("task_checklist")
       .update({ received: true, received_at: new Date().toISOString(), document_id: data.id })
       .eq("id", d.checklistId);
+    emailNotificationsSoon();
   }
   if (d.taskId) {
     await supabase.from("tasks").update({ last_update_at: new Date().toISOString() }).eq("id", d.taskId);

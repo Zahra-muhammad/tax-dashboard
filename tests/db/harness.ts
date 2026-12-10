@@ -7,6 +7,7 @@
  * so Row Level Security policies and triggers behave as in production.
  */
 import { PGlite } from "@electric-sql/pglite";
+import { vector } from "@electric-sql/pglite-pgvector";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { runDailyJobs, type JobResult } from "../../lib/jobs/daily";
@@ -25,7 +26,7 @@ export function migrationFiles(): string[] {
 }
 
 export async function createTestDb(): Promise<PGlite> {
-  const db = new PGlite();
+  const db = new PGlite({ extensions: { vector } });
   await db.exec(readFileSync(path.join(__dirname, "supabase-shim.sql"), "utf8"));
   for (const file of migrationFiles()) {
     try {

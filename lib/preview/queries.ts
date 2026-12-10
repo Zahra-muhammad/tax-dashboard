@@ -14,6 +14,7 @@ import { clientListRowSchema, type ClientListFilters, type ClientListRow } from 
 import { CLIENT_STATUSES, TAX_TREATMENTS } from "@/lib/clients/schema";
 import { buildDashboard, lastReminderDay, type Dashboard, type DashboardInput } from "@/lib/dashboard/model";
 import type { SqlClient } from "@/lib/db/sql";
+import { openLink } from "@/lib/notifications/types";
 import { OPEN_STATUSES, type FilterContext, type TaskRow } from "@/lib/tasks/model";
 import { isoDate, type IsoDate } from "@/lib/tax-rules/dates";
 import type { RuleUnit, TaxRule } from "@/lib/tax-rules/rules";
@@ -61,7 +62,7 @@ export async function previewTaskRows(tx: SqlClient, scope: { assigneeId?: strin
             s.code as service_code, s.short_name as service_name, s.tax,
             tt.code as tracker_code, tt.stages, tt.expected_days, tt.warn_day, tt.escalate_day,
             t.stage, t.status, t.assignee_id, a.full_name as assignee_name, t.reviewer_id,
-            t.period_label, t.period_end::text, t.legal_deadline::text, t.legal_deadline_source, t.legal_deadline_rule_key, t.expected_end::text,
+            t.period_label, t.period_end::text, t.legal_deadline::text, t.legal_deadline_source, t.legal_deadline_rule_key, t.expected_end::text, t.due_on::text, t.priority,
             t.started_at::text, ${iso("t.last_update_at")} as last_update_at, t.fta_query_reply_by::text,
             ${iso("t.filed_at")} as filed_at, ${iso("t.closed_at")} as closed_at,
             coalesce((select sum(i.amount_fils) from public.invoices i
@@ -213,21 +214,18 @@ export async function previewDashboard(
     scopeQuery: mine ? "&mine=1" : "",
   };
 
-  // the updates feed: RLS shows my own notifications plus the ones for everyone
-  const notes = await tx.query<{ id: string; user_id: string | null; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string }>(
-    `select id, user_id, kind, title, body, link, ${iso("read_at")} as read_at, ${iso("created_at")} as created_at
-     from public.notifications where archived_at is null order by created_at desc limit 15`,
+  // the updates feed: the same database function as the real dashboard and the bell
+  const notes = await tx.query<{ id: string; kind: string; title: string; body: string | null; link: string | null; unread: boolean; created_at: string }>(
+    `select id, kind, title, body, link, unread, ${iso("created_at")} as created_at from public.my_notifications('all', 15)`,
   );
-  const reads = await tx.query<{ notification_id: string }>(`select notification_id from public.notification_reads where user_id = $1::uuid`, [user.id]);
-  const readSet = new Set(reads.rows.map((r) => r.notification_id));
   const feed = notes.rows.map((n) => ({
     id: n.id,
     kind: n.kind,
     title: n.title,
     body: n.body,
-    link: n.link,
+    href: openLink(n.link, user.role === "admin" || user.role === "head" ? user.role : "staff"),
     created_at: n.created_at,
-    unread: n.user_id ? !n.read_at : !readSet.has(n.id),
+    unread: n.unread,
   }));
 
   return { dashboard: buildDashboard(input), ctx, tasks, feed };
