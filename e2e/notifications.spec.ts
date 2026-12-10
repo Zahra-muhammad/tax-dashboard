@@ -12,7 +12,7 @@ test.skip(!supabaseConfigured, "Supabase is not configured in .env.local");
 const profileId = async (name: string) => String((await testAdmin().from("profiles").select("id").eq("full_name", name).single()).data?.id);
 /** The number on the bell (0 = no badge). "9+" style badges read as their number. */
 async function unread(page: Page): Promise<number> {
-  const badge = page.getByTestId("bell-count");
+  const badge = page.getByTestId("bell-count").filter({ visible: true }); // the laptop menu and the phone bar each have one
   return (await badge.count()) ? Number.parseInt(await badge.innerText(), 10) : 0;
 }
 
@@ -41,7 +41,7 @@ test("a reminder shows on the colleague's bell without a reload; opening it mark
 
   // nobody pressed reload on his side
   await expect.poll(() => unread(his), { timeout: 30_000 }).toBe(before + 1);
-  await his.getByTestId("bell").click();
+  await his.getByTestId("bell").filter({ visible: true }).click();
   const list = his.getByRole("dialog", { name: "Notifications" });
   const item = list.getByRole("link").filter({ hasText: client.name });
   await expect(item).toContainText("Reminder from Hamza Qureshi");

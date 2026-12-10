@@ -40,7 +40,6 @@ const ICON: Record<string, IconName> = {
   "/payments": "payments",
   "/team": "team",
   "/settings": "settings",
-  "/outbox": "outbox",
 };
 
 const TAX_SQUARE: Record<TaxCode, string> = {
@@ -73,7 +72,7 @@ const IDLE = "text-frame-text hover:bg-frame-2 hover:text-frame-ink";
  * assistant" opens its panel at the right, which stays open from page to page.
  * Menu order is the brief's: Dashboard, My Work, Calendar, Clients, Calculator,
  * Services (Corporate Tax, VAT, Transfer Pricing, E-invoicing, Pillar Two "On hold"),
- * then Proposals, Payments, Team, Settings, Outbox.
+ * then Proposals, Payments, Team, Settings.
  */
 export function AppShell({ nav, role, userName, roleLabel, unread, assistant = false, preview, children }: Props) {
   // the preview strip is 30px tall; the menu and the panel sit below it

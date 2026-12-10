@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
 import { loadCalendar, loadTaxRules } from "@/lib/data/rules";
 import { listHtml } from "@/lib/email/render";
+import { emailNote } from "@/lib/email/note";
 import { queueClientEmail } from "@/lib/email/queue";
 import { createClient } from "@/lib/supabase/server";
 import { dubaiToday, formatDate } from "@/lib/tax-rules/dates";
@@ -14,6 +15,8 @@ export interface BulkState {
   done?: boolean;
   queued?: number;
   skipped?: string[];
+  /** what happened to the emails */
+  note?: string;
   error?: string;
 }
 
@@ -73,5 +76,5 @@ export async function bulkEmailAction(_prev: BulkState, formData: FormData): Pro
     if (result.queued) queued += 1;
     else skipped.push(`${name}: ${result.reason}`);
   }
-  return { done: true, queued, skipped };
+  return { done: true, queued, skipped, note: queued ? emailNote("They are on their way to the clients.", "") : undefined };
 }

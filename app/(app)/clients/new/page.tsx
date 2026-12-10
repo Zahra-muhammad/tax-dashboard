@@ -16,7 +16,7 @@ export default async function NewClientPage() {
     <>
       <PageHeader
         title="Add client"
-        description="Type it once: the proposal, tasks, emails and invoices all reuse these details. Tick the client's services on the last tab to set up their plan of work."
+        description="Type it once: the proposal, tasks, emails and invoices all reuse these details. Go through the sections one by one; on the last one, tick the client's services to set up their plan of work."
       />
       <Card className="p-5 sm:p-6">
         <ClientForm owners={owners} clients={clients} canChangeOwner={user.role !== "staff"} planContext={planContext} />

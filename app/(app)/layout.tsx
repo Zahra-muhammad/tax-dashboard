@@ -4,7 +4,6 @@ import { AppShell } from "@/components/shell/AppShell";
 import { buildNav, ROLE_LABELS } from "@/lib/auth/permissions";
 import { getCurrentUser } from "@/lib/auth/session";
 import { assistantShown } from "@/lib/data/assistant";
-import { emailLive } from "@/lib/env";
 import { parseNavCounts } from "@/lib/nav-counts";
 import { bellCount } from "@/lib/notifications/data";
 import { createClient } from "@/lib/supabase/server";
@@ -31,7 +30,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   ]);
 
   const nav = buildNav(user.role, {
-    emailLive: emailLive(),
     myOpenTasks: openTasks.count ?? 0,
     counts: parseNavCounts(counts.data),
   });

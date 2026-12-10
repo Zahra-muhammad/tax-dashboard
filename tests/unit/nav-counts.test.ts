@@ -19,7 +19,6 @@ describe("sidebar counts", () => {
 
   it("puts the counts on Clients, Proposals and each service, but never on Pillar Two", () => {
     const nav = buildNav("staff", {
-      emailLive: false,
       myOpenTasks: 12,
       counts: { clients: 248, openProposals: 5, openByTax: { ct: 64, vat: 91, tp: 7, einvoicing: 11, "pillar-two": 3 } },
     });

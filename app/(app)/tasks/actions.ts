@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
 import { listHtml } from "@/lib/email/render";
+import { emailNote } from "@/lib/email/note";
 import { queueClientEmail } from "@/lib/email/queue";
 import { fmtDate } from "@/lib/format";
 import { friendlyError } from "@/lib/log-error";
@@ -12,6 +13,7 @@ import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { createClient } from "@/lib/supabase/server";
 import { createTaskFrom } from "@/lib/tasks/create";
 import { deadlineForService } from "@/lib/tasks/deadline";
+import { thankIfComplete } from "@/lib/tasks/received";
 import { dubaiToday, isIsoDate } from "@/lib/tax-rules/dates";
 
 export interface TaskActionState {
@@ -19,6 +21,12 @@ export interface TaskActionState {
   error?: string;
   message?: string;
   fieldErrors?: Record<string, string[] | undefined>;
+}
+
+/** A task changed: its own page, and the client's Services tab, which shows the same view. */
+function taskChanged(id: string) {
+  revalidatePath(`/tasks/${id}`);
+  revalidatePath("/clients/[id]", "page");
 }
 
 const optDate = z.preprocess((v) => (v === "" || v == null ? undefined : v), z.string().refine(isIsoDate, "Use a real date.").optional());
@@ -100,7 +108,7 @@ export async function moveStageAction(taskId: string, stage: string, reason?: st
       dedupeKey: `filed_approved:${taskId}`,
     });
   }
-  revalidatePath(`/tasks/${taskId}`);
+  taskChanged(taskId);
   revalidatePath("/my-work");
   return { ok: true };
 }
@@ -110,7 +118,7 @@ export async function signOffAction(taskId: string): Promise<TaskActionState> {
   const supabase = await createClient();
   const { error } = await supabase.rpc("sign_off_task", { p_task_id: z.uuid().parse(taskId) });
   if (error) return { error: friendlyError(error) };
-  revalidatePath(`/tasks/${taskId}`);
+  taskChanged(taskId);
   return { ok: true, message: "Signed off." };
 }
 
@@ -147,7 +155,7 @@ export async function updateTaskDetailsAction(_prev: TaskActionState, formData: 
   const supabase = await createClient();
   const { error } = await supabase.from("tasks").update(changes).eq("id", f.id);
   if (error) return { error: friendlyError(error) };
-  revalidatePath(`/tasks/${f.id}`);
+  taskChanged(f.id);
   return { ok: true, message: "Saved." };
 }
 
@@ -157,28 +165,15 @@ export async function toggleChecklistAction(itemId: string, received: boolean, t
   const supabase = await createClient();
   const { error } = await supabase
     .from("task_checklist")
-    .update({ received, received_at: received ? new Date().toISOString() : null })
+    // ticked off again: the document is free to answer another line
+    .update(received ? { received, received_at: new Date().toISOString() } : { received, received_at: null, document_id: null })
     .eq("id", z.uuid().parse(itemId));
   if (error) return { error: friendlyError(error) };
   if (received) emailNotificationsSoon();
 
   // everything required now received? thank the client once
-  if (received) {
-    const { count } = await supabase.from("task_checklist").select("id", { count: "exact", head: true }).eq("task_id", taskId).eq("required", true).eq("received", false).is("archived_at", null);
-    if ((count ?? 0) === 0) {
-      const { data: t } = await supabase.from("tasks").select("client_id, period_label, service:services!tasks_service_id_fkey(short_name)").eq("id", taskId).single();
-      if (t) {
-        await queueClientEmail(supabase, {
-          templateKey: "documents_received",
-          clientId: String(t.client_id),
-          taskId,
-          vars: { service_name: (t.service as unknown as { short_name: string }).short_name, period_label: t.period_label ?? "" },
-          dedupeKey: `documents_received:${taskId}`,
-        });
-      }
-    }
-  }
-  revalidatePath(`/tasks/${taskId}`);
+  if (received) await thankIfComplete(supabase, taskId);
+  taskChanged(taskId);
   return { ok: true };
 }
 
@@ -191,7 +186,7 @@ export async function addChecklistItemAction(_prev: TaskActionState, formData: F
   const supabase = await createClient();
   const { error } = await supabase.from("task_checklist").insert({ ...parsed.data, required: true, sort_order: 999 });
   if (error) return { error: friendlyError(error) };
-  revalidatePath(`/tasks/${parsed.data.task_id}`);
+  taskChanged(parsed.data.task_id);
   return { ok: true };
 }
 
@@ -202,7 +197,7 @@ export async function addCommentAction(_prev: TaskActionState, formData: FormDat
   const supabase = await createClient();
   const { error } = await supabase.from("task_comments").insert({ ...parsed.data, user_id: user.id });
   if (error) return { error: friendlyError(error) };
-  revalidatePath(`/tasks/${parsed.data.task_id}`);
+  taskChanged(parsed.data.task_id);
   return { ok: true };
 }
 
@@ -231,7 +226,7 @@ export async function sendReminderAction(input: z.input<typeof reminderSchema>):
     else {
       sent += 1;
       if (data) ids.push(String(data)); // none when that person switched these off: the comment is still there
-      revalidatePath(`/tasks/${taskId}`);
+      taskChanged(taskId);
     }
   }
   if (sent === 0) return { error: problems[0] ?? "The reminder couldn't be sent." };
@@ -247,7 +242,7 @@ export async function skipTaskAction(_prev: TaskActionState, formData: FormData)
   const supabase = await createClient();
   const { error } = await supabase.rpc("skip_task", { p_task_id: id, p_reason: String(formData.get("reason") ?? "") });
   if (error) return { error: friendlyError(error) };
-  revalidatePath(`/tasks/${id}`);
+  taskChanged(id);
   return { ok: true, message: "Period skipped." };
 }
 
@@ -294,8 +289,8 @@ export async function requestMissingDocumentsAction(taskId: string): Promise<Tas
   if (!result.queued) return { error: result.reason };
   await supabase.from("communications").insert({ client_id: t.client_id, task_id: taskId, channel: "email", direction: "outgoing", summary: `Requested ${missing.length} missing documents/items.` });
   await supabase.from("tasks").update({ status: "waiting_on_client", last_update_at: new Date().toISOString() }).eq("id", taskId).eq("status", "open");
-  revalidatePath(`/tasks/${taskId}`);
-  return { ok: true, message: "Request added to the outbox." };
+  taskChanged(taskId);
+  return { ok: true, message: `Request saved. ${emailNote("The email is on its way to the client.", "ask the client for the documents yourself")}` };
 }
 
 /** "Send draft for client approval". Also starts the second half of a 50/50 fee. */
@@ -315,6 +310,6 @@ export async function sendDraftForApprovalAction(taskId: string): Promise<TaskAc
   const { error } = await supabase.from("tasks").update({ draft_sent_at: new Date().toISOString(), last_update_at: new Date().toISOString() }).eq("id", taskId);
   if (error) return { error: friendlyError(error) };
   await supabase.from("communications").insert({ client_id: t.client_id, task_id: taskId, channel: "email", direction: "outgoing", summary: "Sent the draft for the client's approval." });
-  revalidatePath(`/tasks/${taskId}`);
-  return { ok: true, message: "Draft email added to the outbox." };
+  taskChanged(taskId);
+  return { ok: true, message: `Draft marked as sent. ${emailNote("The email is on its way to the client.", "send the draft yourself")}` };
 }

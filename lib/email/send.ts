@@ -1,9 +1,9 @@
 /**
- * Delivering emails from the outbox. While EMAIL_LIVE is not "true" this
- * does nothing at all: emails stay in the outbox marked "Not sent".
+ * Delivering the emails that wait to be sent. While EMAIL_LIVE is not "true" this
+ * does nothing at all: emails stay saved as "held" and never go out.
  */
 
-export interface OutboxMessage {
+export interface QueuedEmail {
   id: string;
   to_addresses: string[];
   cc_addresses: string[];
@@ -15,7 +15,7 @@ export interface OutboxMessage {
 }
 
 export interface Transport {
-  /** `id`: the outbox row. Sent along so the same email can't go out twice if two servers send at once. */
+  /** `id`: the email's row. Sent along so the same email can't go out twice if two servers send at once. */
   send(msg: { id: string; from: string; replyTo?: string; to: string[]; cc: string[]; subject: string; html: string; attachments?: { filename: string; content: Buffer }[] }): Promise<{ error?: string }>;
 }
 
@@ -29,13 +29,13 @@ export function senderFrom(envFrom: string, senderName: string | null): string {
   return name ? `"${name}" <${address}>` : envFrom.trim();
 }
 
-export interface OutboxStore {
-  queued(limit: number): Promise<OutboxMessage[]>;
+export interface EmailStore {
+  queued(limit: number): Promise<QueuedEmail[]>;
   markSent(id: string): Promise<void>;
   markFailed(id: string, error: string): Promise<void>;
 }
 
-export async function deliverQueued(store: OutboxStore, transport: Transport, opts: { live: boolean; from: string; replyTo?: string | null; limit?: number }): Promise<{ sent: number; failed: number }> {
+export async function deliverQueued(store: EmailStore, transport: Transport, opts: { live: boolean; from: string; replyTo?: string | null; limit?: number }): Promise<{ sent: number; failed: number }> {
   if (!opts.live) return { sent: 0, failed: 0 }; // the email safety switch
   let sent = 0;
   let failed = 0;

@@ -17,7 +17,6 @@ const MENU_WORDS: Record<string, string> = {
   "/payments": "invoices money paid owed",
   "/team": "workload staff people reassign",
   "/settings": "admin setup",
-  "/outbox": "emails held sent",
 };
 
 const FOR_EVERYONE: PageEntry[] = [

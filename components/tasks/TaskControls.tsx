@@ -76,7 +76,8 @@ export function StageBar({ taskId, stages, current, locked }: { taskId: string; 
   );
 }
 
-export function ChecklistItem({ id, taskId, label, required, received }: { id: string; taskId: string; label: string; required: boolean; received: boolean }) {
+/** One checklist line. readOnly: somebody else's work, to look at only (the database refuses the change too). */
+export function ChecklistItem({ id, taskId, label, required, received, readOnly }: { id: string; taskId: string; label: string; required: boolean; received: boolean; readOnly?: boolean }) {
   const { pending, msg, run } = useAction();
   return (
     <li className="flex items-start gap-3 px-5 py-2.5">
@@ -84,7 +85,7 @@ export function ChecklistItem({ id, taskId, label, required, received }: { id: s
         type="checkbox"
         className="mt-1 size-4"
         checked={received}
-        disabled={pending}
+        disabled={pending || readOnly}
         aria-label={label}
         onChange={(e) => run(() => toggleChecklistAction(id, e.target.checked, taskId))}
       />

@@ -10,6 +10,7 @@ import { loadFullProposal, planLines } from "@/lib/data/proposals";
 import { loadCalendar, loadSettings, loadTaxRules, numberSetting } from "@/lib/data/rules";
 import { DOCUMENT_BUCKET } from "@/lib/documents";
 import { listHtml } from "@/lib/email/render";
+import { emailNote } from "@/lib/email/note";
 import { queueClientEmail } from "@/lib/email/queue";
 import { fmtDate } from "@/lib/format";
 import { friendlyError, logError } from "@/lib/log-error";
@@ -169,7 +170,7 @@ export async function approveProposalAction(id: string): Promise<ProposalState> 
   return { ok: true, message: "Approved. The proposal can now be sent." };
 }
 
-/** "Send to client": the PDF goes with the email (outbox; held while EMAIL_LIVE is off). */
+/** "Send to client": the PDF goes with the email (nothing is sent while EMAIL_LIVE is off). */
 export async function sendToClientAction(id: string): Promise<ProposalState> {
   await getCurrentUser();
   const supabase = await createClient();
@@ -196,7 +197,7 @@ export async function sendToClientAction(id: string): Promise<ProposalState> {
     return { ok: true, message: "Marked as sent, but the PDF email couldn't be prepared. Send the PDF by hand." };
   }
   revalidatePath(`/proposals/${pid}`);
-  return { ok: true, message: "Sent. The email with the PDF is in the outbox." };
+  return { ok: true, message: `Marked as sent. ${emailNote("The email with the PDF is on its way to the client.", "save the PDF and send it yourself")}` };
 }
 
 /** Records the client's answer. Accepting sets up the tasks, repeats and invoice records. */
@@ -234,7 +235,7 @@ export async function recordDecisionAction(id: string, decision: "accepted" | "r
   emailNotificationsSoon();
   // email the client the checklist for everything they accepted
   const items = [...new Set(p.lines.flatMap((l) => p.checklists[l.service_id] ?? []))];
-  await queueClientEmail(supabase, {
+  const email = await queueClientEmail(supabase, {
     templateKey: "document_checklist",
     clientId: p.client_id,
     proposalId: pid,
@@ -243,7 +244,7 @@ export async function recordDecisionAction(id: string, decision: "accepted" | "r
   });
   revalidatePath(`/proposals/${pid}`);
   revalidatePath("/my-work");
-  return { ok: true, message: "Accepted: tasks, repeats and invoice records are set up, and the checklist email is in the outbox." };
+  return { ok: true, message: `Accepted: tasks, repeats and invoice records are set up. ${email.queued ? emailNote("The list of documents is on its way to the client.", "ask the client for the documents yourself") : `No email with the list of documents was made: ${email.reason}`}` };
 }
 
 export async function renewProposalAction(id: string): Promise<ProposalState> {

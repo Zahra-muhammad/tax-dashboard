@@ -16,6 +16,11 @@ It gets the next invoice number and is emailed to the client with the PDF.
 3. Write what it is for, the amount before VAT and the date of supply.
 4. Press “Save and check”, then “Raise invoice”.
 
+## How to save an invoice as a PDF
+1. Open Payments and press “Save” in the PDF column, or open the invoice and press “Save as PDF”.
+2. To look at it first, open the invoice and press “Open PDF”.
+An invoice that isn't raised yet is saved as a draft (“Save draft PDF”). A draft has no number and is not a tax invoice, so don't send it as one.
+
 ## How to record a payment
 Open the invoice, type the amount, the date and the method, add the receipt if you have it, and press “Record payment”. With a smaller amount the invoice shows as partly paid until the rest comes in.
 

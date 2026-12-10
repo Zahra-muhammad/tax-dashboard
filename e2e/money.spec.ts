@@ -30,7 +30,7 @@ test("a proposal goes to accepted, then the advance invoice is raised and paid",
   await expect(page.getByText(/FA-TAX-\d{4}-\d{4,}/).first()).toBeVisible();
 
   await page.getByRole("button", { name: "Send to client" }).click();
-  await expect(page.getByText(/^Sent\./)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/^Marked as sent\./)).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Client accepted" }).click();
   await expect(page.getByRole("button", { name: "Renew for next year" })).toBeVisible({ timeout: 30_000 });
 
@@ -76,4 +76,3 @@ test("a proposal goes to accepted, then the advance invoice is raised and paid",
   await expect(page.getByText("Hold until paid", { exact: true })).toHaveCount(0);
 });
 
-// The outbox test moved to e2e/emails.spec.ts (Phase 4).

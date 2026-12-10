@@ -183,7 +183,7 @@ describe("Staff: forbidden actions are refused", () => {
     expect(text).toContain("784-****-****-71");
   });
 
-  it("can't read the outbox, job runs, login attempts or document counters", async () => {
+  it("can't read the saved emails, job runs, login attempts or document counters", async () => {
     await db.query(
       `insert into public.email_outbox (to_addresses, subject, html) values (array['client@example.com'], 's', 'h')`,
     );

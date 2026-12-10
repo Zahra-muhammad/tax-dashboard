@@ -15,6 +15,7 @@
  * Needs .env.local and `npm run seed` (minimum fee for approval: AED 1,000).
  */
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { readWorkbook } from "../lib/import/excel";
 import { logIn, supabaseConfigured } from "./helpers";
 import { createTestClient, testAdmin } from "./test-data";
@@ -40,7 +41,7 @@ async function acceptedProposal(page: Page, client: string, service: RegExp, fee
   await expect(page).toHaveURL(/\/proposals\/[0-9a-f-]{36}/, { timeout: 30_000 });
   const id = /\/proposals\/([0-9a-f-]{36})/.exec(page.url())?.[1] ?? "";
   await page.getByRole("button", { name: "Send to client" }).click();
-  await expect(page.getByText(/^Sent\./)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/^Marked as sent\./)).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Client accepted" }).click();
   await expect(page.getByRole("button", { name: "Renew for next year" })).toBeVisible({ timeout: 30_000 });
   return id;
@@ -106,7 +107,7 @@ test.describe("payments", () => {
     const task = await testAdmin().from("tasks").select("id").eq("client_id", client.id).single();
     await page.goto(`/tasks/${task.data?.id}`);
     await page.getByRole("button", { name: "Send draft for client approval" }).click();
-    await expect(page.getByText("Draft email added to the outbox.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/Draft marked as sent\./)).toBeVisible({ timeout: 30_000 });
 
     await page.goto(`/payments/${onDraft?.id}`);
     await expect(raiseButton(page)).toBeEnabled({ timeout: 60_000 });
@@ -184,6 +185,16 @@ test("Staff make an invoice by hand, without a proposal, check it and change it 
   const id = /\/payments\/([0-9a-f-]{36})/.exec(page.url())?.[1] ?? "";
   const row = async () => (await testAdmin().from("invoices").select("status, invoice_no, trigger_event, amount_fils, vat_fils, total_fils").eq("id", id).single()).data;
   expect(await row()).toEqual({ status: "to_raise", invoice_no: null, trigger_event: "manual", amount_fils: 350_000, vat_fils: 17_500, total_fils: 367_500 });
+
+  // it can be saved as a PDF already: a draft, from the invoice and from the Payments list
+  const [draft] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Save draft PDF" }).click()]);
+  expect(draft.suggestedFilename()).toMatch(/^Draft invoice .*Own Invoice LLC.*\.pdf$/);
+  expect(readFileSync(await draft.path()).subarray(0, 5).toString()).toBe("%PDF-");
+  await page.goto("/payments?filter=all");
+  const inList = page.getByRole("row").filter({ hasText: client.name }).getByRole("link", { name: "Save draft as PDF" });
+  const [again] = await Promise.all([page.waitForEvent("download"), inList.click()]);
+  expect(again.suggestedFilename()).toMatch(/\.pdf$/);
+  await page.goto(`/payments/${id}`);
 
   await page.getByRole("link", { name: "Change" }).click();
   await page.getByLabel("Amount before VAT (AED)").fill("4000");

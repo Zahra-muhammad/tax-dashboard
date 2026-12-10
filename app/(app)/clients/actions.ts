@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { buildClientPlan, planOptions } from "@/lib/clients/plan";
-import { clientFormSchema, contactSchema, toClientRecord, type ClientForm } from "@/lib/clients/schema";
+import { clientFormSchema, contactsFrom, contactSchema, formObject, toClientRecord, type ClientForm } from "@/lib/clients/schema";
 import { getCurrentUser } from "@/lib/auth/session";
 import { loadPlanContext } from "@/lib/data/client-plan";
 import { friendlyError, logError } from "@/lib/log-error";
@@ -54,40 +54,12 @@ function planClient(f: ClientForm) {
 
 const duplicateMessage = "Another client already has this TRN or trade licence number.";
 
-function formObject(formData: FormData): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of formData.entries()) if (typeof v === "string") out[k] = v;
-  return out;
-}
-
-function contactsFrom(formData: FormData) {
-  const names = formData.getAll("contact_name").map(String);
-  const primary = String(formData.get("contact_primary") ?? "0");
-  const contacts = [];
-  for (let i = 0; i < names.length; i++) {
-    const name = names[i]?.trim() ?? "";
-    const email = String(formData.getAll("contact_email")[i] ?? "").trim();
-    if (!name && !email) continue;
-    const parsed = contactSchema.safeParse({
-      name,
-      role: formData.getAll("contact_role")[i],
-      email,
-      phone: formData.getAll("contact_phone")[i],
-      is_primary: String(i) === primary,
-    });
-    if (!parsed.success) return { error: `Contact ${i + 1}: ${parsed.error.issues[0]?.message ?? "check the details"}` };
-    contacts.push(parsed.data);
-  }
-  if (contacts.length > 0 && !contacts.some((c) => c.is_primary)) (contacts[0] as { is_primary: boolean }).is_primary = true;
-  return { contacts };
-}
-
 export async function createClientAction(_prev: ClientFormState, formData: FormData): Promise<ClientFormState> {
   await getCurrentUser();
   const parsed = clientFormSchema.safeParse(formObject(formData));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors, error: "Please check the highlighted fields." };
   const contacts = contactsFrom(formData);
-  if ("error" in contacts) return { error: contacts.error };
+  if ("error" in contacts) return { error: contacts.error, fieldErrors: { contacts: [contacts.error] } };
   const planForm = planFormSchema.safeParse(formObject(formData));
   if (!planForm.success) {
     const message = planForm.error.issues[0]?.message ?? "Check the Services & plan tab.";

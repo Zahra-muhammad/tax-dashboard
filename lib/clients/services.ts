@@ -131,6 +131,23 @@ export function clientServices(tasks: ServiceTask[], repeats: ServiceRepeat[], t
   );
 }
 
+/** Open work in the order it needs doing: the soonest legal deadline first, then our own date, then no date. */
+export function openWorkFirst<T extends { legal_deadline: string | null; due_on: string | null }>(work: T[]): T[] {
+  const key = (t: T) => t.legal_deadline ?? t.due_on ?? "9999";
+  return [...work].sort((a, b) => key(a).localeCompare(key(b)));
+}
+
+/**
+ * "New task" opened from a client's page lists only the services that client has been
+ * under (user, 10 Dec 2026). A client with none yet gets the whole list, or there would
+ * be nothing to choose.
+ */
+export function servicesForClient<T extends { value: string }>(all: T[], clientServiceIds: Iterable<string>): { list: T[]; own: boolean } {
+  const ids = new Set(clientServiceIds);
+  const list = all.filter((s) => ids.has(s.value));
+  return list.length > 0 ? { list, own: true } : { list: all, own: false };
+}
+
 /** "in 5 days", "today", "3 days late" */
 export function daysText(daysLeft: number): string {
   if (daysLeft === 0) return "due today";

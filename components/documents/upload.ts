@@ -11,10 +11,12 @@ export interface UploadMeta {
   expiryDate?: string | null;
   taskId?: string | null;
   checklistId?: string | null;
+  /** false: keep the file only, don't tick a checklist line */
+  tick?: boolean;
 }
 
 /** Uploads one file straight to private storage, then records it. */
-export async function uploadDocument(file: File, meta: UploadMeta): Promise<{ error: string } | { id: string }> {
+export async function uploadDocument(file: File, meta: UploadMeta): Promise<{ error: string } | { id: string; ticked: string[] }> {
   const problem = documentProblem(file);
   if (problem) return { error: problem };
   const prepared = await prepareDocumentUpload({ clientId: meta.clientId, fileName: file.name, mimeType: file.type, size: file.size });
@@ -34,6 +36,7 @@ export async function uploadDocument(file: File, meta: UploadMeta): Promise<{ er
     mimeType: file.type,
     size: file.size,
     expiryDate: meta.expiryDate || null,
+    tick: meta.tick,
   });
-  return "error" in recorded ? { error: recorded.error } : { id: recorded.id };
+  return "error" in recorded ? { error: recorded.error } : { id: recorded.id, ticked: recorded.ticked };
 }

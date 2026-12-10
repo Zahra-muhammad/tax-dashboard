@@ -1,4 +1,5 @@
 import "server-only";
+import { rowsOf } from "@/lib/data/must";
 import { createClient } from "@/lib/supabase/server";
 
 export interface Option {
@@ -20,6 +21,16 @@ export async function clientOptions(): Promise<Option[]> {
   const { data, error: readError } = await supabase.from("clients").select("id, legal_name").is("archived_at", null).order("legal_name").limit(2000);
   if (readError) throw readError; // never show "nothing" because a read failed
   return (data ?? []).map((c) => ({ value: String(c.id), label: String(c.legal_name) }));
+}
+
+/** The services a client has been under: any work (finished work too) or a repeat, as on the client's Services tab. */
+export async function clientServiceIds(clientId: string): Promise<string[]> {
+  const supabase = await createClient();
+  const [tasks, repeats] = await Promise.all([
+    supabase.from("tasks").select("service_id").eq("client_id", clientId).is("archived_at", null),
+    supabase.from("recurrences").select("service_id").eq("client_id", clientId).is("archived_at", null),
+  ]);
+  return [...new Set([...rowsOf(tasks), ...rowsOf(repeats)].map((r) => String(r.service_id)))];
 }
 
 /** Types of work (the trackers): "Registration" is the CT and the VAT registrations together. The value works as a "service" filter. */

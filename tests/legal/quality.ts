@@ -58,7 +58,7 @@ export const QUALITY: QualityRule[] = [
     code: ["e2e/"],
     tests: [],
     e2e: [
-      "e2e/auth.spec.ts :: Admin sees everything, including Settings and the Outbox",
+      "e2e/auth.spec.ts :: Admin sees everything, including Settings",
       "e2e/auth.spec.ts :: Head of department gets Team and the tax rules, not the Admin settings",
       "e2e/auth.spec.ts :: Staff can't open Settings or Team",
       "e2e/clients.spec.ts :: add a client with Emirates ID, passport, MOA and AOA",

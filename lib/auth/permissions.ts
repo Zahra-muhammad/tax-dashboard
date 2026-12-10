@@ -24,7 +24,6 @@ export type Area =
   | "team"
   | "settings" // Admin: everything. Head: only the "rules to confirm" section.
   | "settings-admin" // Admin-only sections of Settings
-  | "outbox"
   | "account";
 
 const ACCESS: Record<Area, readonly Role[]> = {
@@ -38,7 +37,6 @@ const ACCESS: Record<Area, readonly Role[]> = {
   team: ["admin", "head"],
   settings: ["admin", "head"],
   "settings-admin": ["admin"],
-  outbox: ["admin"],
   account: ROLES,
 };
 
@@ -84,7 +82,7 @@ export interface NavCounts {
   openByTax: Partial<Record<TaxCode, number>>;
 }
 
-export function buildNav(role: Role, options: { emailLive: boolean; myOpenTasks: number; counts?: NavCounts }): NavItem[] {
+export function buildNav(role: Role, options: { myOpenTasks: number; counts?: NavCounts }): NavItem[] {
   const c = options.counts;
   const items: NavItem[] = [
     { kind: "link", href: "/dashboard", label: "Dashboard" },
@@ -111,6 +109,5 @@ export function buildNav(role: Role, options: { emailLive: boolean; myOpenTasks:
   // Settings is an Admin page. The Head of department also gets in, but only to
   // confirm tax rules (section 5A says the Head confirms them "in Settings").
   if (canAccess("settings", role)) items.push({ kind: "link", href: "/settings", label: "Settings" });
-  if (canAccess("outbox", role) && !options.emailLive) items.push({ kind: "link", href: "/outbox", label: "Outbox" });
   return items;
 }

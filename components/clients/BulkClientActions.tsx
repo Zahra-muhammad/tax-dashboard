@@ -31,7 +31,7 @@ export function BulkClientActions({ readOnly = false }: { readOnly?: boolean }) 
       {state.done ? (
         <div className="mt-2 space-y-1">
           <FormMessage tone="success">
-            {state.queued} email{state.queued === 1 ? "" : "s"} added to the outbox.
+            {state.queued} email{state.queued === 1 ? "" : "s"} prepared. {state.note}
           </FormMessage>
           {state.skipped && state.skipped.length > 0 ? (
             <details className="text-[12px] text-muted">

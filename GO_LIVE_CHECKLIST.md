@@ -167,7 +167,7 @@ Still to ask the tax team:
 
 ### 3.4 Emails (EMAIL_LIVE and Resend)
 
-- [ ] Start with `EMAIL_LIVE=false`. Every email waits in the Outbox (Admin) and nothing is sent.
+- [ ] Start with `EMAIL_LIVE=false`. Nothing is sent, and the app says so.
 - [ ] Put `RESEND_API_KEY` and `EMAIL_FROM` in the environment, with the domain verified in Resend.
 - [ ] Send a first real email to an internal FinApt address and check the sender, the reply-to address and the PDF attachment.
 - [ ] Then set `EMAIL_LIVE=true`. Emails written while it was off stay **held** and are never sent later by surprise. An email whose attachment can't be read is marked failed, never sent without it.

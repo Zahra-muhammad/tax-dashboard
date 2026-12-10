@@ -86,12 +86,31 @@ async function ready(config: ModelConfig, f: Fetch): Promise<boolean> {
   return ok === true;
 }
 
+const CONTEXT = 8192;
+const KEEP = "30m";
+
+/**
+ * Loads the models into memory when someone opens the assistant, so the first question
+ * doesn't wait for it (a first load can take longer than a question may). Asks nothing.
+ */
+export async function warmUp(config: ModelConfig, f: Fetch = fetch): Promise<void> {
+  if (!(await ready(config, f))) return;
+  try {
+    await Promise.all([
+      post(config, "/api/generate", { model: config.chat, keep_alive: KEEP, options: { num_ctx: CONTEXT } }, 180_000, f),
+      post(config, "/api/embed", { model: config.embed, input: [], keep_alive: KEEP }, 180_000, f),
+    ]);
+  } catch (error) {
+    logError(error, { where: "local model: warm up" });
+  }
+}
+
 const embedReply = z.object({ embeddings: z.array(z.array(z.number()).length(VECTOR_SIZE)).min(1) });
 
 /** The "meaning" of texts as vectors, or null when there is no model. */
 export async function embed(config: ModelConfig, texts: readonly string[], kind: "search_query" | "search_document", f: Fetch = fetch, ms = 5000): Promise<number[][] | null> {
   if (!(await ready(config, f))) return null;
-  return tryIt("embed", async () => embedReply.parse(await post(config, "/api/embed", { model: config.embed, input: texts.map((t) => `${kind}: ${t}`) }, ms, f)).embeddings);
+  return tryIt("embed", async () => embedReply.parse(await post(config, "/api/embed", { model: config.embed, keep_alive: KEEP, input: texts.map((t) => `${kind}: ${t}`) }, ms, f)).embeddings);
 }
 
 const chatReply = z.object({ message: z.object({ content: z.string() }) });
@@ -100,7 +119,7 @@ const chatReply = z.object({ message: z.object({ content: z.string() }) });
 async function ask<T>(config: ModelConfig, what: string, system: string, user: string, schema: z.ZodType<T>, f: Fetch): Promise<T | null> {
   if (!(await ready(config, f))) return null;
   return tryIt(what, async () => {
-    const body = { model: config.chat, stream: false, think: false, keep_alive: "30m", format: z.toJSONSchema(schema), options: { temperature: 0, num_ctx: 8192 }, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
+    const body = { model: config.chat, stream: false, think: false, keep_alive: KEEP, format: z.toJSONSchema(schema), options: { temperature: 0, num_ctx: CONTEXT }, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
     const reply = chatReply.parse(await post(config, "/api/chat", body, 25_000, f));
     return schema.parse(JSON.parse(reply.message.content));
   });

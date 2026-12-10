@@ -5,7 +5,7 @@ Page: /tasks, /tasks/*
 Every piece of work for a client: a registration, a return, an amendment, advice. Open one to see its stages, deadline, checklist of documents, comments and history.
 
 ## How to create a task
-1. Press “New task”.
+1. Press “New task”. From a client's page, only the services that client has are listed; “Show all services” lists the rest.
 2. Choose the client and the service.
 3. Fill in the date it asks for (the end of the tax period, or the date of the event). The legal deadline is worked out from the tax rules.
 4. Choose the reviewer if the work needs a sign-off.
@@ -32,7 +32,7 @@ Open the task and press the next stage in the bar at the top. Going back to an e
 The client gets an email with the items that are still missing on the checklist.
 
 ## How to tick off a document that has arrived
-Open the task and tick the item in the Checklist. To keep the file too, open “Attach a received file” under the checklist and choose which item it answers.
+Open the task and tick the item in the Checklist. Only the person the work is assigned to can tick it (and the Head or the Admin); everyone can see it. To keep the file too, open “Attach a received file” under the checklist: the item it answers is ticked by itself, or choose the item in “This answers checklist item”.
 
 ## How to send the draft to the client for approval
 Open the task and press “Send draft for client approval” in Actions. The client gets an email. With the payment term “50% in advance, 50% on draft”, the second invoice becomes ready to raise.

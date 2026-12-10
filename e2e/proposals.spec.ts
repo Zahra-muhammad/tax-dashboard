@@ -88,7 +88,7 @@ test("CT return + 4 VAT returns from the bundle: 11,000 + VAT 550 = 11,550; edit
   // no fee under the minimum: it goes straight to the client
   await expect(page.getByRole("button", { name: "Send for approval" })).toHaveCount(0);
   await page.getByRole("button", { name: "Send to client" }).click();
-  await expect(page.getByText(/^Sent\./)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/^Marked as sent\./)).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Client accepted" }).click();
   await expect(page.getByText(/^Accepted: tasks, repeats and invoice records are set up/)).toBeVisible({ timeout: 30_000 });
 

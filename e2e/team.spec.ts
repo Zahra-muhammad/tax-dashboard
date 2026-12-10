@@ -130,7 +130,9 @@ test("assign by type of work, from the task list and from the client; Staff have
   // the client page: all its open work, or one piece; Cancel changes nothing
   await page.goto(`/clients/${client.id}?tab=services`);
   await expect(page.getByRole("button", { name: "Assign work" })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: /^Reassign CT Advisory/ }).click();
+  await page.getByRole("navigation", { name: "This client's work" }).getByRole("link", { name: /^CT Advisory/ }).click();
+  await expect(page.getByRole("heading", { name: /^CT Advisory/ })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Reassign", exact: true }).click();
   await win.getByRole("radio", { name: /^Daniel Brooks/ }).check({ timeout: 30_000 });
   await win.getByRole("button", { name: "Cancel" }).click();
   await expect(win).toHaveCount(0);

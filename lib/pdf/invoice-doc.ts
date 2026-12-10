@@ -21,6 +21,30 @@ export function invoiceDocument(inv: FullInvoice): TaxDocument | null {
   };
 }
 
+/** An invoice that still waits to be raised, to check or show before it gets its number. */
+export function draftInvoiceDocument(inv: FullInvoice): TaxDocument | null {
+  if (inv.status !== "to_raise" || inv.issued_at) return null;
+  return {
+    kind: "draft",
+    number: "",
+    issuedOn: null,
+    dateOfSupply: inv.date_of_supply ? fmtDate(inv.date_of_supply) : null,
+    dueOn: null,
+    ...invoiceParties(inv),
+    description: inv.description,
+    amountFils: inv.amount_fils,
+    vatRateBp: inv.vat_rate_bp,
+    vatFils: inv.vat_fils,
+    totalFils: inv.total_fils,
+  };
+}
+
+/** "FA-INV-2026-0007 Al Noor Trading LLC.pdf": plain letters only, so every browser and Windows accept it. */
+export function documentFileName(doc: TaxDocument): string {
+  const client = doc.customer.name.replace(/[^A-Za-z0-9 &().-]+/g, " ").replace(/\s+/g, " ").slice(0, 80).replace(/[ .]+$/, "").trim();
+  return `${[doc.number || "Draft invoice", client].filter(Boolean).join(" ")}.pdf`;
+}
+
 export function creditNoteDocument(inv: FullInvoice, cn: FullInvoice["creditNotes"][number]): TaxDocument {
   return {
     kind: "credit_note",

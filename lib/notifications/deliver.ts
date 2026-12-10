@@ -8,7 +8,7 @@ import { adminClientForRoles } from "@/lib/supabase/admin";
 import { buildNotificationEmails, claimedSchema } from "./email";
 
 /**
- * Turns the notifications people asked for "by email straight away" into emails in the outbox
+ * Turns the notifications people asked for "by email straight away" into emails to send
  * (held while EMAIL_LIVE is off, like every other email). Returns how many were added.
  */
 export async function queueInstantEmails(admin: SupabaseClient): Promise<number> {
@@ -20,7 +20,7 @@ export async function queueInstantEmails(admin: SupabaseClient): Promise<number>
   const emails = buildNotificationEmails(rows, { appUrl: appUrl(), companyName: typeof company?.value === "string" ? company.value : "FinApt Group", live: emailLive() });
   const saved = await admin.from("email_outbox").upsert(emails, { onConflict: "dedupe_key", ignoreDuplicates: true });
   if (saved.error) {
-    // not in the outbox: let the next action or the daily job try these again
+    // not saved: let the next action or the daily job try these again
     await admin.from("notifications").update({ instant_email: "waiting" }).in("id", [...new Set(rows.map((r) => r.notification_id))]);
     throw saved.error;
   }

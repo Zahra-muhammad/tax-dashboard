@@ -8,24 +8,27 @@ import { CommunicationForm, ContactForm, DocumentUploadForm } from "@/components
 import { RevealIdentity } from "@/components/clients/RevealIdentity";
 import { HistoryList } from "@/components/history/HistoryList";
 import { EinvoicingCard } from "@/components/clients/EinvoicingCard";
+import { SavePdf } from "@/components/payments/SavePdf";
 import { ActivityList, BigNumbers, OnboardingTimeline, StatusBox, WhatChanged } from "@/components/clients/ClientOverviewParts";
 import { ClientCalculations, type ReturnWithoutCalc } from "@/components/clients/ClientCalculations";
 import { ClientCrumbs, ClientIdentity, ClientTabs, isClientTab } from "@/components/clients/ClientProfileHeader";
 import { ServiceStatusList } from "@/components/clients/ClientServices";
+import { firstWork, WorkPicker } from "@/components/clients/WorkPicker";
+import { TaskWork } from "@/components/tasks/TaskWork";
+import { loadClientWork, loadTask } from "@/lib/data/task-page";
 import { AssignButton } from "@/components/tasks/AssignDialog";
-import { PriorityPill } from "@/components/tasks/PriorityPill";
 import { Icon } from "@/components/ui/icons";
-import { Button, ButtonLink, Card, CardHeader, EmptyState, Pill, TaxDot } from "@/components/ui/basics";
+import { Button, ButtonLink, Card, CardHeader, EmptyState, Pill } from "@/components/ui/basics";
 import { FormMessage } from "@/components/ui/form";
 import { getCurrentUser } from "@/lib/auth/session";
 import { calcFigures, groupCalculations, type CalcRow, type CalcStatus } from "@/lib/clients/calculations";
 import { planSummary } from "@/lib/clients/plan";
 import { CLIENT_TYPE_LABELS, LEGAL_FORM_LABELS, MONTHS, TAX_TREATMENT_LABELS } from "@/lib/clients/schema";
-import { clientServices, STATE_LABEL, type ServiceStatus } from "@/lib/clients/services";
+import { clientServices, type ServiceStatus } from "@/lib/clients/services";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { formatAed } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
-import { daysBetween, dubaiToday, isIsoDate, type IsoDate } from "@/lib/tax-rules/dates";
+import { daysBetween, dubaiToday, isIsoDate } from "@/lib/tax-rules/dates";
 import { lastReminderDay } from "@/lib/dashboard/model";
 import { loadClientOverview, type ClientOverview } from "@/lib/data/client-overview";
 import { OPEN_TASK_STATUSES } from "@/lib/tasks";
@@ -129,6 +132,8 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
   const sp = await searchParams;
   if (!z.uuid().safeParse(id).success) notFound();
   const tab = isClientTab(sp.tab) ? sp.tab : "overview";
+  // the piece of work the person was looking at (the tabs carry it along)
+  const taskId = typeof sp.task === "string" && z.uuid().safeParse(sp.task).success ? sp.task : undefined;
   const user = await getCurrentUser();
   const supabase = await createClient();
   const today = dubaiToday();
@@ -242,7 +247,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
               <Icon name="edit" size={15} />
               Edit
             </ButtonLink>
-            <ButtonLink href={`/tasks/new?client=${id}`}>New task</ButtonLink>
+            <ButtonLink href={`/tasks/new?client=${id}&from=client`}>New task</ButtonLink>
             <ButtonLink href={`/proposals/new?client=${id}`}>New proposal</ButtonLink>
             {assignable.length ? <AssignButton tasks={assignable} label="Assign work" /> : null}
             <ButtonLink href={`/clients/${id}?tab=communication#log-contact`} variant="primary">
@@ -253,26 +258,29 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
         }
       />
 
-      <OnboardingTimeline steps={overview.steps} />
+      {/* the work needs the room: on Services the page looks the same as the task's own page */}
+      {tab === "services" ? null : <OnboardingTimeline steps={overview.steps} />}
 
-      <ClientTabs clientId={id} current={tab} counts={{ services: services.length, calculations: new Set(calcReturns).size + returnsWithoutCalc }} />
+      <ClientTabs clientId={id} current={tab} taskId={taskId} counts={{ services: services.length, calculations: new Set(calcReturns).size + returnsWithoutCalc }} />
 
       {/* the activity column sits on the right on a laptop, and below the content on a phone */}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <Reveal k={tab} className="block min-w-0">
+      <div className={tab === "services" ? "" : "grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]"}>
+        <Reveal k={tab === "services" ? `services ${taskId ?? ""}` : tab} className="block min-w-0">
       {tab === "overview" ? (
         <OverviewTab overview={overview} client={client} fye={fye} today={today} members={rowsOf(members).map((m) => ({ id: String(m.id), name: String(m.legal_name) }))} contacts={rowsOf(contacts)} services={services} canArchive={user.role !== "staff"} />
       ) : null}
-      {tab === "services" ? <ServicesTab tasks={taskRows} services={services} clientId={id} today={today} assignable={assignable} /> : null}
+      {tab === "services" ? <ServicesTab clientId={id} taskId={taskId} user={user} /> : null}
       {tab === "calculations" ? <CalculationsTab rows={calcRows} tasks={taskRows} clientId={id} /> : null}
       {tab === "documents" ? <DocumentsTab clientId={id} today={today} canArchive={user.role !== "staff"} /> : null}
       {tab === "communication" ? <CommunicationTab clientId={id} /> : null}
       {tab === "fees" ? <FeesTab clientId={id} /> : null}
       {tab === "history" ? <HistoryTab clientId={id} /> : null}
         </Reveal>
-        <aside className="min-w-0">
-          <ActivityList items={overview.activity} />
-        </aside>
+        {tab === "services" ? null : (
+          <aside className="min-w-0">
+            <ActivityList items={overview.activity} />
+          </aside>
+        )}
       </div>
     </>
   );
@@ -384,56 +392,23 @@ async function OverviewTab({
   );
 }
 
-/** All the client's work, one card per service (its status on top), newest first inside. */
-function ServicesTab({ tasks, services, clientId, today, assignable }: { tasks: z.infer<typeof taskSchema>[]; services: ServiceStatus[]; clientId: string; today: IsoDate; assignable: AssignTask[] }) {
-  const canAssign = new Map(assignable.map((t) => [t.id, t]));
-  if (tasks.length === 0) {
-    return <Card><EmptyState title="No work for this client yet"><Link className="underline" href={`/tasks/new?client=${clientId}`}>Create a task</Link> or build a proposal.</EmptyState></Card>;
+/**
+ * The client's work: pick a piece, and everything about it is right here (stages, checklist,
+ * comments, actions, details), the same view as the task's own page.
+ */
+async function ServicesTab({ clientId, taskId, user }: { clientId: string; taskId: string | undefined; user: { id: string; role: string } }) {
+  const supabase = await createClient();
+  const work = await loadClientWork(supabase, clientId);
+  // the piece asked for, if it is this client's; else the most pressing one
+  const pick = work.find((w) => w.id === taskId) ?? firstWork(work);
+  const task = pick ? await loadTask(supabase, pick.id) : null;
+  if (!task) {
+    return <Card><EmptyState title="No work for this client yet"><Link className="underline" href={`/tasks/new?client=${clientId}&from=client`}>Create a task</Link> or build a proposal.</EmptyState></Card>;
   }
   return (
-    <div className="space-y-4">
-      {services.map((s) => {
-        const list = tasks.filter((t) => t.service.id === s.serviceId);
-        return (
-          <Card key={s.serviceId}>
-            <CardHeader
-              title={
-                <span className="flex items-center gap-2">
-                  <TaxDot tax={s.tax} />
-                  {s.code} {s.name}
-                </span>
-              }
-              subtitle={[s.repeats, `${list.length} ${list.length === 1 ? "piece" : "pieces"} of work`].filter(Boolean).join(" · ")}
-              action={<Pill tone={s.state === "overdue" ? "red" : s.state === "done" ? "green" : s.state === "due_soon" || s.state === "waiting_on_client" ? "amber" : s.state === "with_fta" ? "blue" : "grey"}>{STATE_LABEL[s.state]}</Pill>}
-            />
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[600px] text-left">
-                <thead className="border-b border-line text-[12px] text-muted"><tr><th className="px-5 py-2 font-medium">Period</th><th className="px-3 py-2 font-medium">Stage</th><th className="px-3 py-2 font-medium">Assignee</th><th className="px-5 py-2 font-medium">Legal deadline</th></tr></thead>
-                <tbody>
-                  {list.map((t) => {
-                    const open = (OPEN_TASK_STATUSES as readonly string[]).includes(t.status);
-                    const days = open && t.legal_deadline && isIsoDate(t.legal_deadline) ? daysBetween(today, t.legal_deadline) : null;
-                    const assignTask = canAssign.get(t.id);
-                    return (
-                      <tr key={t.id} className="border-b border-line last:border-0 hover:bg-hover/50">
-                        <td className="px-5 py-2.5"><Link href={`/tasks/${t.id}`} className="font-medium hover:underline">{t.period_label ? <><span className="sr-only">{s.name} · </span>{t.period_label}</> : s.name}</Link></td>
-                        <td className="px-3 py-2.5"><Pill tone={open ? "grey" : "green"}>{t.stage}</Pill></td>
-                        <td className="px-3 py-2.5 text-[13px]">
-                          <span className="flex flex-wrap items-baseline gap-x-2">
-                            {t.assignee?.full_name ?? "—"}
-                            {assignTask ? <AssignButton tasks={[assignTask]} look="link" name={assignTask.title} /> : null}
-                          </span>
-                        </td>
-                        <td className="px-5 py-2.5 text-[13px]"><span className="flex items-center gap-2">{fmtDate(t.legal_deadline)}{days !== null && days < 0 ? <Pill tone="red">Overdue</Pill> : null}{open ? <PriorityPill priority={t.priority} /> : null}</span>{open && t.due_on ? <span className="block text-[12px] text-muted">Finish by {fmtDate(t.due_on)}</span> : null}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        );
-      })}
+    <div data-testid="client-work">
+      <WorkPicker work={work} current={task.id} hrefFor={(w) => `/clients/${clientId}?tab=services&task=${w}`} />
+      <TaskWork key={task.id} task={task} user={user} heading="h2" />
     </div>
   );
 }
@@ -578,7 +553,7 @@ async function FeesTab({ clientId }: { clientId: string }) {
             {rowsOf(invoices).map((i) => (
               <li key={String(i.id)} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-[13px]">
                 <Link href={`/payments/${String(i.id)}`} className="hover:underline"><span className="font-medium">{i.invoice_no ? String(i.invoice_no) : "Not raised yet"}</span> · {String(i.description)}</Link>
-                <span className="flex items-center gap-2"><Pill tone={i.status === "received" ? "green" : i.status === "overdue" ? "red" : "grey"}>{String(i.status).replace(/_/g, " ")}</Pill>{formatAed(Number(i.total_fils))}</span>
+                <span className="flex items-center gap-2"><Pill tone={i.status === "received" ? "green" : i.status === "overdue" ? "red" : "grey"}>{String(i.status).replace(/_/g, " ")}</Pill>{formatAed(Number(i.total_fils))}{i.status === "no_charge" ? null : <SavePdf invoiceId={String(i.id)} no={i.invoice_no ? String(i.invoice_no) : null} />}</span>
               </li>
             ))}
           </ul>

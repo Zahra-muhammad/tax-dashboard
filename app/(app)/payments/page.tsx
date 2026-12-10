@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { einvoiceFeeReceivedAction } from "./actions";
+import { SavePdf } from "@/components/payments/SavePdf";
 import { CountUp } from "@/components/motion/CountUp";
 import { Reveal } from "@/components/motion/Reveal";
 import { SlidingTabs } from "@/components/motion/SlidingTabs";
@@ -135,7 +136,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-[13px]">
-              <thead className="border-b border-line text-[12px] text-muted"><tr><th className="px-5 py-2 font-medium">Invoice</th><th className="px-3 py-2 font-medium">Client</th><th className="px-3 py-2 font-medium">Status</th><th className="px-3 py-2 font-medium">Due</th><th className="px-3 py-2 text-right font-medium">Paid</th><th className="px-5 py-2 text-right font-medium">Total</th></tr></thead>
+              <thead className="border-b border-line text-[12px] text-muted"><tr><th className="px-5 py-2 font-medium">Invoice</th><th className="px-3 py-2 font-medium">Client</th><th className="px-3 py-2 font-medium">Status</th><th className="px-3 py-2 font-medium">Due</th><th className="px-3 py-2 text-right font-medium">Paid</th><th className="px-3 py-2 text-right font-medium">Total</th><th className="py-2 pr-5 pl-3 text-right font-medium">PDF</th></tr></thead>
               <tbody data-stagger>
                 {shown.map((r) => (
                   <tr key={r.id} className="border-b border-line last:border-0">
@@ -145,8 +146,9 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
                       {r.rs.canRaise ? <Pill tone={(r.rs.daysWaiting ?? 0) > 10 ? "red" : "amber"}>Raise invoice{(r.rs.daysWaiting ?? 0) > 0 ? ` (${r.rs.daysWaiting} days)` : ""}</Pill> : <Pill tone={TONE[r.status] ?? "grey"}>{r.status === "to_raise" ? `Waiting for ${r.rs.waitingFor}` : (INVOICE_STATUS_LABELS[r.status] ?? r.status)}</Pill>}
                     </td>
                     <td className="px-3 py-2.5">{fmtDate(r.due)}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{r.paid ? formatAed(r.paid) : "—"}</td>
-                    <td className="px-5 py-2.5 text-right tabular-nums">{formatAed(r.total)}</td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">{r.paid ? formatAed(r.paid) : "—"}</td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">{formatAed(r.total)}</td>
+                    <td className="py-2.5 pr-5 pl-3 text-right">{r.status === "no_charge" ? "—" : <SavePdf invoiceId={r.id} no={r.no} />}</td>
                   </tr>
                 ))}
               </tbody>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { createTaskAction, previewDeadlineAction, type TaskActionState } from "@/app/(app)/tasks/actions";
 import { Button, Pill, UnconfirmedTag } from "@/components/ui/basics";
@@ -23,6 +24,7 @@ export function NewTaskForm({
   canAssign,
   defaultClient,
   defaultTax,
+  fixedClient,
 }: {
   clients: Option[];
   services: (Option & { tax: string })[];
@@ -30,9 +32,12 @@ export function NewTaskForm({
   canAssign: boolean;
   defaultClient?: string;
   defaultTax?: string;
+  /** opened from this client's page: the client can't be changed; ownServices = the list holds only their services */
+  fixedClient?: (Option & { ownServices: boolean }) | undefined;
 }) {
   const [state, action, pending] = useActionState<TaskActionState, FormData>(createTaskAction, {});
-  const [serviceId, setServiceId] = useState("");
+  // a client with one service: it is the one
+  const [serviceId, setServiceId] = useState(fixedClient?.ownServices && services.length === 1 ? (services[0]?.value ?? "") : "");
   const [periodEnd, setPeriodEnd] = useState("");
   const [eventDate, setEventDate] = useState("");
   const [preview, setPreview] = useState<Preview>(null);
@@ -51,12 +56,34 @@ export function NewTaskForm({
     <form action={action} className="grid gap-4 sm:grid-cols-2" noValidate>
       {state.error ? <div className="sm:col-span-2"><FormMessage tone="error">{state.error}</FormMessage></div> : null}
       <Field label="Client" htmlFor="client_id" error={err("client_id")}>
-        <Select id="client_id" name="client_id" defaultValue={defaultClient ?? ""} required>
-          <option value="">Choose a client</option>
-          {clients.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-        </Select>
+        {fixedClient ? (
+          <>
+            <input type="hidden" name="client_id" value={fixedClient.value} />
+            <Input id="client_id" value={fixedClient.label} readOnly className="bg-canvas" />
+          </>
+        ) : (
+          <Select id="client_id" name="client_id" defaultValue={defaultClient ?? ""} required>
+            <option value="">Choose a client</option>
+            {clients.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </Select>
+        )}
       </Field>
-      <Field label="Service" htmlFor="service_id" error={err("service_id")} hint="Pillar Two services are on hold and can't be chosen.">
+      <Field
+        label="Service"
+        htmlFor="service_id"
+        error={err("service_id")}
+        hint={
+          fixedClient?.ownServices ? (
+            <>
+              Only this client&apos;s services are listed. Starting a new one? <Link className="underline" href={`/tasks/new?client=${fixedClient.value}`}>Show all services</Link>
+            </>
+          ) : fixedClient ? (
+            "This client has no services yet, so all of them are listed. Pillar Two is on hold."
+          ) : (
+            "Pillar Two services are on hold and can't be chosen."
+          )
+        }
+      >
         <Select id="service_id" name="service_id" value={serviceId} onChange={(e) => { setServiceId(e.target.value); setPreview(null); }} required>
           <option value="">Choose a service</option>
           {shown.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}

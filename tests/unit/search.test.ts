@@ -63,7 +63,7 @@ describe("search: pages", () => {
   });
 
   it("lists only the pages a role may open", () => {
-    const hrefs = (role: "admin" | "head" | "staff") => searchPages(buildNav(role, { emailLive: false, myOpenTasks: 0 }), role).map((p) => p.href);
+    const hrefs = (role: "admin" | "head" | "staff") => searchPages(buildNav(role, { myOpenTasks: 0 }), role).map((p) => p.href);
     const admin = hrefs("admin");
     const head = hrefs("head");
     const staff = hrefs("staff");
@@ -71,9 +71,9 @@ describe("search: pages", () => {
     for (const list of [admin, head, staff]) {
       expect(list).toEqual(expect.arrayContaining(["/dashboard", "/clients", "/clients/new", "/tasks/new", "/services/vat", "/account"]));
     }
-    expect(admin).toEqual(expect.arrayContaining(["/settings/users", "/settings/audit", "/clients/import", "/outbox", "/team"]));
+    expect(admin).toEqual(expect.arrayContaining(["/settings/users", "/settings/audit", "/clients/import", "/team"]));
     expect(head).toEqual(expect.arrayContaining(["/settings/rules", "/settings/approval", "/team"]));
     expect(head).not.toContain("/settings/users");
-    expect(staff.filter((h) => h.startsWith("/settings") || h === "/team" || h === "/outbox" || h === "/clients/import")).toEqual([]);
+    expect(staff.filter((h) => h.startsWith("/settings") || h === "/team" || h === "/clients/import")).toEqual([]);
   });
 });

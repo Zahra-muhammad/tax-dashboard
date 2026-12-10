@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { think } from "@/lib/assistant/brain";
-import { commandFrom, embed, forgetModelState, localModel, modelConfig, trusted, type ModelConfig } from "@/lib/assistant/model";
+import { commandFrom, embed, forgetModelState, localModel, modelConfig, trusted, warmUp, type ModelConfig } from "@/lib/assistant/model";
 import type { Doc } from "@/lib/assistant/knowledge";
 import { GUIDES, office, SADAF, TODAY } from "./assistant-fixtures";
 
@@ -53,6 +53,20 @@ describe("free sentences", () => {
     expect(t).toMatchObject({ engine: "model", outcome: "asked", action: null, draft: { personId: SADAF } });
     expect(calls.every((c) => c.url.startsWith(config.url))).toBe(true);
     expect(calls.at(-1)?.body).toMatchObject({ model: "qwen3.5:4b", stream: false, think: false });
+  });
+});
+
+describe("opening the assistant loads the models", () => {
+  it("with the same settings a question uses (or it would load twice), and asks nothing", async () => {
+    const { f, calls } = fake(() => json({}));
+    await warmUp(config, f);
+    expect(calls.slice(1)).toEqual([
+      { url: `${config.url}/api/generate`, body: { model: "qwen3.5:4b", keep_alive: "30m", options: { num_ctx: 8192 } } },
+      { url: `${config.url}/api/embed`, body: { model: "nomic-embed-text", input: [], keep_alive: "30m" } },
+    ]);
+  });
+  it("no model there: nothing happens", async () => {
+    await expect(warmUp(config, nobody)).resolves.toBeUndefined();
   });
 });
 

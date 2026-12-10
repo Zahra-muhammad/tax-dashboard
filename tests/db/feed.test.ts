@@ -76,9 +76,9 @@ describe("stage changes and documents received", () => {
     expect(await feed(priya, "stage_change")).toEqual([]);
   });
 
-  it("a document ticked as received by a colleague tells the assignee", async () => {
+  it("a document ticked as received by the Head tells the assignee", async () => {
     const item = (await db.query<{ id: string; label: string }>(`select id, label from public.task_checklist where task_id = $1 order by sort_order limit 1`, [task])).rows[0];
-    await actAs(db, yousef, () => db.query(`update public.task_checklist set received = true, received_at = now() where id = $1`, [item?.id]));
+    await actAs(db, head, () => db.query(`update public.task_checklist set received = true, received_at = now() where id = $1`, [item?.id]));
     expect(await feed(priya, "documents_received")).toEqual([`Received: ${item?.label}`]);
   });
 });

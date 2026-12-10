@@ -103,9 +103,9 @@ export function numberValue(ctx: JobContext, key: string, fallback: number): num
 }
 
 /**
- * Puts a client email in the outbox (held while EMAIL_LIVE is off). The
+ * Saves a client email to be sent (held while EMAIL_LIVE is off). The
  * dedupe key makes a second call with the same key do nothing.
- * Returns the outbox id, or null if not sent (no contact, or already sent).
+ * Returns the email's id, or null if not sent (no contact, or already sent).
  */
 export async function queueJobEmail(
   sql: SqlClient,

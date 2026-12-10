@@ -805,7 +805,7 @@ export function buildDemoData(ctx: DemoContext): DemoData {
     { id: randomUUID(), user_id: staff[0], kind: "assigned", title: "New work assigned to you", body: "CT Amendment for Al Noor Trading LLC", link: "/my-work" },
   );
 
-  // ------------------------------------------------------------ outbox
+  // ------------------------------------------------------------ emails
   const alNoor = clientId.get("Al Noor Trading LLC") as string;
   data.email_outbox.push({
     id: randomUUID(),

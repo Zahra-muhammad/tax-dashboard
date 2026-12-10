@@ -6,29 +6,27 @@ function labels(items: NavItem[]): string[] {
 }
 
 describe("canAccess", () => {
-  it("keeps Staff out of Settings, Team and Outbox", () => {
+  it("keeps Staff out of Settings and Team", () => {
     expect(canAccess("settings", "staff")).toBe(false);
     expect(canAccess("settings-admin", "staff")).toBe(false);
     expect(canAccess("team", "staff")).toBe(false);
-    expect(canAccess("outbox", "staff")).toBe(false);
     expect(canAccess("clients", "staff")).toBe(true);
   });
   it("lets the Head of department into Team and the rules part of Settings only", () => {
     expect(canAccess("team", "head")).toBe(true);
     expect(canAccess("settings", "head")).toBe(true);
     expect(canAccess("settings-admin", "head")).toBe(false);
-    expect(canAccess("outbox", "head")).toBe(false);
   });
   it("lets an Admin in everywhere", () => {
-    for (const area of ["team", "settings", "settings-admin", "outbox"] as const) {
+    for (const area of ["team", "settings", "settings-admin"] as const) {
       expect(canAccess(area, "admin")).toBe(true);
     }
   });
 });
 
 describe("buildNav", () => {
-  it("shows the menu in the agreed order for an Admin while emails are off", () => {
-    expect(labels(buildNav("admin", { emailLive: false, myOpenTasks: 3 }))).toEqual([
+  it("shows the menu in the agreed order for an Admin", () => {
+    expect(labels(buildNav("admin", { myOpenTasks: 3 }))).toEqual([
       "Dashboard",
       "My Work",
       "Calendar",
@@ -39,14 +37,10 @@ describe("buildNav", () => {
       "Payments",
       "Team",
       "Settings",
-      "Outbox",
     ]);
   });
-  it("hides the Outbox once real emails are switched on", () => {
-    expect(labels(buildNav("admin", { emailLive: true, myOpenTasks: 0 }))).not.toContain("Outbox");
-  });
-  it("gives Staff no Team, Settings or Outbox", () => {
-    expect(labels(buildNav("staff", { emailLive: false, myOpenTasks: 0 }))).toEqual([
+  it("gives Staff no Team or Settings", () => {
+    expect(labels(buildNav("staff", { myOpenTasks: 0 }))).toEqual([
       "Dashboard",
       "My Work",
       "Calendar",
@@ -58,7 +52,7 @@ describe("buildNav", () => {
     ]);
   });
   it("shows the open-task count on My Work and Pillar Two as on hold", () => {
-    const nav = buildNav("staff", { emailLive: false, myOpenTasks: 7 });
+    const nav = buildNav("staff", { myOpenTasks: 7 });
     const myWork = nav.find((i) => i.label === "My Work");
     expect(myWork?.kind === "link" && myWork.count).toBe(7);
     const services = nav.find((i) => i.kind === "group");

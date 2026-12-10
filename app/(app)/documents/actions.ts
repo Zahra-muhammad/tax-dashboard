@@ -9,6 +9,7 @@ import { ALLOWED_DOCUMENT_TYPES, DOCUMENT_BUCKET, documentProblem, expiryProblem
 import { friendlyError, logError } from "@/lib/log-error";
 import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { createClient } from "@/lib/supabase/server";
+import { thankIfComplete } from "@/lib/tasks/received";
 
 const prepareSchema = z.object({
   clientId: z.uuid(),
@@ -46,10 +47,16 @@ const recordSchema = z.object({
   mimeType: z.string(),
   size: z.number().int().nonnegative(),
   expiryDate: z.string().nullable().optional(),
+  /** false: just keep the file (the calculator's trial balances and ledgers) */
+  tick: z.boolean().optional(),
 });
 
-/** Step 2: after the browser uploaded the file, record it (and tick the checklist item it answers). */
-export async function recordDocument(input: z.infer<typeof recordSchema>): Promise<{ ok: true; id: string } | { error: string }> {
+/**
+ * Step 2: after the browser uploaded the file, record it and tick the checklist line it answers:
+ * the one chosen by hand, else the one its document type answers on the client's open work
+ * (worked out in the database, tick_checklist_for_document). `ticked` says which, for the message.
+ */
+export async function recordDocument(input: z.infer<typeof recordSchema>): Promise<{ ok: true; id: string; ticked: string[] } | { error: string }> {
   await getCurrentUser();
   const parsed = recordSchema.safeParse(input);
   if (!parsed.success) return { error: "Choose a document type." };
@@ -75,17 +82,31 @@ export async function recordDocument(input: z.infer<typeof recordSchema>): Promi
     .single();
   if (error || !data) return { error: friendlyError(error) };
 
+  const ticked: { taskId: string | null; label: string | null }[] = [];
   if (d.checklistId) {
-    await supabase
+    const { error: tickError } = await supabase
       .from("task_checklist")
       .update({ received: true, received_at: new Date().toISOString(), document_id: data.id })
       .eq("id", d.checklistId);
+    if (tickError) {
+      revalidatePath(`/clients/${d.clientId}`);
+      return { error: `The file is saved, but the checklist item wasn't ticked. ${friendlyError(tickError)}` };
+    }
+    ticked.push({ taskId: d.taskId ?? null, label: null });
+  } else if (d.tick !== false) {
+    const { data: found, error: tickError } = await supabase.rpc("tick_checklist_for_document", { p_document_id: data.id });
+    // the file is saved either way: the line can still be ticked by hand
+    if (tickError) logError(tickError, { where: "tick the checklist after an upload" });
+    for (const r of (found ?? []) as { item_task_id: string; item_label: string }[]) ticked.push({ taskId: r.item_task_id, label: r.item_label });
+  }
+  if (ticked.length) {
     emailNotificationsSoon();
+    for (const id of new Set(ticked.map((t) => t.taskId))) if (id) await thankIfComplete(supabase, id);
   }
   if (d.taskId) {
     await supabase.from("tasks").update({ last_update_at: new Date().toISOString() }).eq("id", d.taskId);
     revalidatePath(`/tasks/${d.taskId}`);
   }
   revalidatePath(`/clients/${d.clientId}`);
-  return { ok: true, id: String(data.id) };
+  return { ok: true, id: String(data.id), ticked: [...new Set(ticked.flatMap((t) => (t.label ? [t.label] : [])))] };
 }

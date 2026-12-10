@@ -170,7 +170,7 @@ The browser tests (`npm run test:e2e`) run against your Supabase project, so the
 
 ## 4. Emails
 
-While `EMAIL_LIVE` is not exactly `true`, **no real email is ever sent**. Every email is saved to the **Outbox** page (Admin only), so you can see exactly what would have gone out.
+While `EMAIL_LIVE` is not exactly `true`, **no real email is ever sent**. The app says so wherever staff press a button that would send one, so they can save the PDF and send it themselves. Each email is still saved in the database (`email_outbox`), so it can't go out twice.
 
 Client emails (document checklists, reminders, drafts for approval, proposals and invoices with their PDF attached) are written from the templates in Settings → Email templates.
 
@@ -184,7 +184,7 @@ Then an email staff send (a document request, a proposal, an invoice) goes out s
 
 > **Vercel plan:** the free Hobby plan only allows cron jobs that run once a day, and **refuses the whole deployment** if `vercel.json` has a more frequent one. So `vercel.json` only has the daily job. On the Pro plan you can add a backup email run every 15 minutes: add `{ "path": "/api/cron/send-emails", "schedule": "*/15 * * * *" }` to its `crons` list.
 
-Supabase's own password-reset emails to staff are sent by Supabase, not through the Outbox.
+Supabase's own password-reset emails to staff are sent by Supabase, not by the app.
 
 > **Vercel region: keep the app next to the database.** Every page reads the database several times, one read after another. `vercel.json` sets `"regions": ["bom1"]` (Mumbai) because the test Supabase project is in `ap-south-1` (Mumbai). Vercel's default is Washington (`iad1`): there each read crosses the world and back (about 220 ms), and pages took 1.5 to 2.5 seconds. If the live Supabase project is in another region, change `regions` to the Vercel region nearest to it (for example `fra1` for `eu-central-1`). Check it after a deploy: the `x-vercel-id` response header reads `<edge>::<function region>::…`.
 

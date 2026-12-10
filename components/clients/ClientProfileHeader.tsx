@@ -119,8 +119,11 @@ export function ClientIdentity({ client, actions, compact }: { client: ClientHea
   );
 }
 
-/** The profile's sections. A task page sits under "Services". */
-export function ClientTabs({ clientId, current, counts }: { clientId: string; current: ClientTab; counts?: Partial<Record<ClientTab, number>> }) {
+/**
+ * The profile's sections. A task page sits under "Services". taskId: the piece of work being
+ * looked at; the tabs carry it along, so Overview and back to Services shows it again.
+ */
+export function ClientTabs({ clientId, current, counts, taskId }: { clientId: string; current: ClientTab; counts?: Partial<Record<ClientTab, number>>; taskId?: string | undefined }) {
   return (
     <SlidingTabs
       look="line"
@@ -130,7 +133,7 @@ export function ClientTabs({ clientId, current, counts }: { clientId: string; cu
         const n = counts?.[key];
         return {
           key,
-          href: `/clients/${clientId}?tab=${key}`,
+          href: `/clients/${clientId}?tab=${key}${taskId ? `&task=${taskId}` : ""}`,
           current: current === key,
           label: (
             <>

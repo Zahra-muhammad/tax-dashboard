@@ -188,3 +188,33 @@ export const contactSchema = z.object({
   phone: optionalText(40),
   is_primary: z.preprocess((v) => v === "on" || v === "true" || v === true, z.boolean()),
 });
+
+/** The typed values of a form, without its files. */
+export function formObject(formData: FormData): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of formData.entries()) if (typeof v === "string") out[k] = v;
+  return out;
+}
+
+/** The contacts typed on "Add client" (empty rows don't count). The form checks them before going on; the save checks them again. */
+export function contactsFrom(formData: FormData): { error: string } | { contacts: z.infer<typeof contactSchema>[] } {
+  const names = formData.getAll("contact_name").map(String);
+  const primary = String(formData.get("contact_primary") ?? "0");
+  const contacts: z.infer<typeof contactSchema>[] = [];
+  for (let i = 0; i < names.length; i++) {
+    const name = names[i]?.trim() ?? "";
+    const email = String(formData.getAll("contact_email")[i] ?? "").trim();
+    if (!name && !email) continue;
+    const parsed = contactSchema.safeParse({
+      name,
+      role: formData.getAll("contact_role")[i],
+      email,
+      phone: formData.getAll("contact_phone")[i],
+      is_primary: String(i) === primary,
+    });
+    if (!parsed.success) return { error: `Contact ${i + 1}: ${parsed.error.issues[0]?.message ?? "check the details"}` };
+    contacts.push(parsed.data);
+  }
+  if (contacts[0] && !contacts.some((c) => c.is_primary)) contacts[0].is_primary = true;
+  return { contacts };
+}

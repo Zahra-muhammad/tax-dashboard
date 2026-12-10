@@ -13,13 +13,14 @@ export type IconName =
   | "payments"
   | "team"
   | "settings"
-  | "outbox"
+  | "mail"
   | "clock"
   | "landmark"
   | "userOff"
   | "receipt"
   | "search"
   | "plus"
+  | "download"
   | "menu"
   | "logout"
   | "check"
@@ -90,7 +91,7 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" />
     </>
   ),
-  outbox: (
+  mail: (
     <>
       <rect x="3" y="5" width="18" height="14" rx="2.5" />
       <path d="m3.5 6.5 8.5 6.5 8.5-6.5" />
@@ -126,6 +127,7 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  download: <path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 19.5h15" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   phone: <path d="M6.5 3.5h3l1.5 4-2 1.5a12 12 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2 2A16.5 16.5 0 0 1 4.5 5.5a2 2 0 0 1 2-2z" />,

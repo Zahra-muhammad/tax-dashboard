@@ -44,7 +44,7 @@ function reminderLabel(kind: string): string {
 /**
  * Everything the client page's top part shows, read AS THE LOGGED-IN PERSON
  * (Row Level Security decides what they may see: e.g. only an Admin sees the
- * outbox, so Staff see emails through the reminder log instead).
+ * emails themselves, so Staff see them through the reminder log instead).
  */
 export async function loadClientOverview(
   supabase: SupabaseClient,
@@ -53,7 +53,7 @@ export async function loadClientOverview(
   notRespondingAfterDays: number,
 ): Promise<ClientOverview> {
   const id = client.id;
-  const [proposalRes, tasksRes, historyRes, peopleRes, invoicesRes, commsRes, docsRes, remindersRes, outboxRes] = await Promise.all([
+  const [proposalRes, tasksRes, historyRes, peopleRes, invoicesRes, commsRes, docsRes, remindersRes, emailsRes] = await Promise.all([
     supabase.from("proposals").select("accepted_at").eq("client_id", id).eq("status", "accepted").not("accepted_at", "is", null).is("archived_at", null).order("accepted_at").limit(1),
     supabase
       .from("tasks")
@@ -67,7 +67,7 @@ export async function loadClientOverview(
     supabase.from("communications").select("id, channel, direction, summary, at, by:profiles!communications_by_user_fkey(full_name)").eq("client_id", id).is("archived_at", null).order("at", { ascending: false }).limit(20),
     supabase.from("client_documents").select("id, doc_type, received_at").eq("client_id", id).is("archived_at", null).order("received_at", { ascending: false }).limit(20),
     supabase.from("reminders").select("id, kind, sent_at, email_outbox_id").eq("client_id", id).eq("audience", "client").not("sent_at", "is", null).limit(30),
-    // only an Admin can read the outbox: for anyone else this comes back empty
+    // only an Admin can read the emails: for anyone else this comes back empty
     supabase.from("email_outbox").select("id, subject, status, created_at, sent_at").eq("client_id", id).is("archived_at", null).order("created_at", { ascending: false }).limit(20),
   ]);
 
@@ -179,8 +179,8 @@ export async function loadClientOverview(
   for (const r of rowsOf(remindersRes) as { id: string; kind: string; sent_at: string; email_outbox_id: string | null }[]) {
     items.push({ at: r.sent_at, kind: "email", title: "Email to the client", detail: reminderLabel(r.kind), href: null, key: r.email_outbox_id ? `email:${r.email_outbox_id}` : `reminder:${r.id}` });
   }
-  for (const e of rowsOf(outboxRes) as { id: string; subject: string; status: string; created_at: string; sent_at: string | null }[]) {
-    items.push({ at: e.sent_at ?? e.created_at, kind: "email", title: "Email to the client", detail: `${e.subject}${e.status === "held" ? " · held (emails are off)" : ""}`, href: "/outbox", key: `email:${e.id}` });
+  for (const e of rowsOf(emailsRes) as { id: string; subject: string; status: string; created_at: string; sent_at: string | null }[]) {
+    items.push({ at: e.sent_at ?? e.created_at, kind: "email", title: "Email to the client", detail: `${e.subject}${e.status === "held" ? " · not sent (emails are off)" : e.status === "failed" ? " · could not be sent" : ""}`, href: null, key: `email:${e.id}` });
   }
 
   return {

@@ -7,6 +7,7 @@ import { uploadDocument } from "@/components/documents/upload";
 import { Button } from "@/components/ui/basics";
 import { Field, FormMessage, Input, Select } from "@/components/ui/form";
 import { DOC_TYPES } from "@/lib/clients/schema";
+import { guessChecklistItem, guessDocType } from "@/lib/documents";
 
 export function ContactForm({ clientId }: { clientId: string }) {
   const [state, action, pending] = useActionState<SimpleState, FormData>(addContactAction, {});
@@ -61,16 +62,26 @@ export function DocumentUploadForm({
     setBusy(false);
     if ("error" in result) setMessage({ tone: "error", text: result.error });
     else {
-      setMessage({ tone: "success", text: "Uploaded." });
+      setMessage({ tone: "success", text: result.ticked.length ? `Uploaded. Ticked on the checklist: ${result.ticked.join(", ")}.` : "Uploaded." });
       formRef.current?.reset();
       router.refresh();
     }
   }
 
+  // the file's name often says what it is: fill in the type (and the checklist line); staff can change both
+  const onFile = (name: string) => {
+    const form = formRef.current;
+    const type = form?.elements.namedItem("doc_type");
+    const line = form?.elements.namedItem("checklist_id");
+    const guess = guessDocType(name);
+    if (guess && type instanceof HTMLSelectElement) type.value = guess;
+    if (line instanceof HTMLSelectElement && line.value === "" && (guess === null || guess === "Other")) line.value = guessChecklistItem(name, checklist ?? [])?.id ?? "";
+  };
+
   return (
     <form ref={formRef} onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-2" noValidate>
       {message ? <div className="sm:col-span-2"><FormMessage tone={message.tone}>{message.text}</FormMessage></div> : null}
-      <Field label="Document type" htmlFor="doc_type">
+      <Field label="Document type" htmlFor="doc_type" hint="The checklist is ticked by itself when this document answers one of its items.">
         <Select id="doc_type" name="doc_type" defaultValue={defaultType ?? "Trade License"}>
           {DOC_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
         </Select>
@@ -81,13 +92,13 @@ export function DocumentUploadForm({
       {checklist && checklist.length > 0 ? (
         <Field label="This answers checklist item" htmlFor="checklist_id">
           <Select id="checklist_id" name="checklist_id" defaultValue="">
-            <option value="">None</option>
+            <option value="">Work it out from the document type</option>
             {checklist.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </Select>
         </Field>
       ) : null}
       <Field label="File" htmlFor="file" hint="PDF, image, Word, Excel or CSV, up to 25 MB. Stored privately.">
-        <Input id="file" name="file" type="file" className="pt-1.5" required />
+        <Input id="file" name="file" type="file" className="pt-1.5" required onChange={(e) => onFile(e.target.files?.[0]?.name ?? "")} />
       </Field>
       <div className="sm:col-span-2"><Button type="submit" variant="secondary" disabled={busy}>{busy ? "Uploading…" : "Upload"}</Button></div>
     </form>

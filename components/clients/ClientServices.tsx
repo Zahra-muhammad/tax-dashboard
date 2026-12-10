@@ -36,7 +36,7 @@ export function ServiceStatusList({ services, clientId }: { services: ServiceSta
       {services.length === 0 ? (
         <div className="border-t border-divider">
           <EmptyState title="No services yet">
-            <Link className="underline" href={`/tasks/new?client=${clientId}`}>
+            <Link className="underline" href={`/tasks/new?client=${clientId}&from=client`}>
               Create a task
             </Link>{" "}
             or build a proposal.

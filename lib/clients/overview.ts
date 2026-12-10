@@ -288,7 +288,7 @@ export interface ActivityItem {
   href: string | null;
 }
 
-/** Newest first; a dedupe key (e.g. an email that is both a reminder and an outbox row) shows once. */
+/** Newest first; a dedupe key (e.g. an email that is both a reminder and a saved email) shows once. */
 export function sortActivity(items: readonly (ActivityItem & { key?: string })[], limit = 20): ActivityItem[] {
   const seen = new Set<string>();
   const out: ActivityItem[] = [];

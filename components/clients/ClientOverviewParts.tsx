@@ -202,7 +202,7 @@ export function WhatChanged({ changes, historyHref }: { changes: ChangeEntry[]; 
 
 // ---------------------------------------------------------------- activity
 const ACT: Record<ActivityItem["kind"], { icon: IconName; className: string }> = {
-  email: { icon: "outbox", className: "bg-blue-bg text-blue-fg" },
+  email: { icon: "mail", className: "bg-blue-bg text-blue-fg" },
   document: { icon: "file", className: "bg-amber-bg text-amber-fg" },
   call: { icon: "phone", className: "bg-soft text-ink-2" },
   meeting: { icon: "team", className: "bg-soft text-ink-2" },

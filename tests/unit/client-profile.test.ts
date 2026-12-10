@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { calcFigures, groupCalculations, type CalcRow } from "@/lib/clients/calculations";
-import { clientServices, daysText, type ServiceTask } from "@/lib/clients/services";
+import { clientServices, daysText, openWorkFirst, servicesForClient, type ServiceTask } from "@/lib/clients/services";
+import { canChangeChecklist } from "@/lib/tasks";
 import { isoDate } from "@/lib/tax-rules/dates";
 
 const today = isoDate("2026-12-09");
@@ -113,5 +114,27 @@ describe("client profile: calculations", () => {
       ["VAT return · Q3 2026", "vat1", []],
       ["Corporate Tax return · FY 2025", "ct2", ["ct1"]],
     ]);
+  });
+});
+
+describe("new task from a client's page", () => {
+  const all = [{ value: "ct-reg" }, { value: "ct-ret" }, { value: "vat-ret" }];
+  it("lists only the services the client has been under, in the usual order", () => {
+    expect(servicesForClient(all, ["vat-ret", "ct-reg", "switched-off-service"])).toEqual({ list: [{ value: "ct-reg" }, { value: "vat-ret" }], own: true });
+  });
+  it("lists every service when the client has none yet", () => {
+    expect(servicesForClient(all, [])).toEqual({ list: all, own: false });
+  });
+});
+
+describe("the client's work on the Services tab", () => {
+  it("starts with the soonest legal deadline, then our own date, then no date", () => {
+    const w = (id: string, legal_deadline: string | null, due_on: string | null = null) => ({ id, legal_deadline, due_on });
+    expect(openWorkFirst([w("none", null), w("later", "2027-03-31"), w("ours", null, "2026-12-20"), w("soon", "2026-12-12")]).map((x) => x.id)).toEqual(["soon", "ours", "later", "none"]);
+  });
+  it("a checklist is ticked by the person doing the work, the Head or the Admin; anyone if nobody has it", () => {
+    const staff = { id: "a", role: "staff" };
+    expect([canChangeChecklist(staff, "a"), canChangeChecklist(staff, "b"), canChangeChecklist(staff, null)]).toEqual([true, false, true]);
+    expect([canChangeChecklist({ id: "h", role: "head" }, "b"), canChangeChecklist({ id: "x", role: "admin" }, "b")]).toEqual([true, true]);
   });
 });

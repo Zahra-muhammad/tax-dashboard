@@ -7,7 +7,7 @@ import { emailLive } from "@/lib/env";
 import { adminClientForRoles } from "@/lib/supabase/admin";
 import { logError } from "@/lib/log-error";
 import { renderEmail, type TemplateVars } from "./render";
-import { deliverQueued, resendTransport, senderFrom, type OutboxStore } from "./send";
+import { deliverQueued, resendTransport, senderFrom, type EmailStore } from "./send";
 
 export interface QueueInput {
   templateKey: string;
@@ -22,10 +22,10 @@ export interface QueueInput {
   attachments?: { filename: string; path: string }[];
 }
 
-export type QueueResult = { queued: true; outboxId: string } | { queued: false; reason: string };
+export type QueueResult = { queued: true; emailId: string } | { queued: false; reason: string };
 
 /**
- * Builds a client email from a template and puts it in the outbox (as the
+ * Builds a client email from a template and saves it to be sent (as the
  * logged-in person). While EMAIL_LIVE is off it is saved as "held" and never sent.
  */
 export async function queueClientEmail(supabase: SupabaseClient, input: QueueInput): Promise<QueueResult> {
@@ -54,7 +54,7 @@ export async function queueClientEmail(supabase: SupabaseClient, input: QueueInp
     { name: companyName },
   );
 
-  // the id is made here: Staff may add to the outbox but not read it back (Admin only)
+  // the id is made here: Staff may add an email but not read it back (Admin only)
   const id = randomUUID();
   const { error } = await supabase
     .from("email_outbox")
@@ -87,12 +87,12 @@ export async function queueClientEmail(supabase: SupabaseClient, input: QueueInp
         .catch((e: unknown) => logError(e, { where: "send queued emails now" })),
     );
   }
-  return { queued: true, outboxId: id };
+  return { queued: true, emailId: id };
 }
 
 /**
  * Sends whatever is queued (only when EMAIL_LIVE is "true"). It needs the
- * service-role client to read the outbox and the attachments in the private
+ * service-role client to read the emails and the attachments in the private
  * bucket; callers get one from lib/supabase/admin.ts, which checks who is asking.
  */
 export async function sendQueuedNow(admin: SupabaseClient): Promise<{ sent: number; failed: number }> {
@@ -109,10 +109,10 @@ export async function sendQueuedNow(admin: SupabaseClient): Promise<{ sent: numb
     const v = sender?.find((s) => s.key === k)?.value;
     return typeof v === "string" && v.trim() ? v.trim() : null;
   };
-  const store: OutboxStore = {
+  const store: EmailStore = {
     async queued(limit) {
       const { data, error } = await admin.from("email_outbox").select("id, to_addresses, cc_addresses, subject, html, attachments").eq("status", "queued").order("created_at").limit(limit);
-      if (error) logError(error, { where: "email outbox read" });
+      if (error) logError(error, { where: "email queue read" });
       const out = [];
       for (const r of data ?? []) {
         const files = [];

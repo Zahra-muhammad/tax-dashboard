@@ -138,10 +138,10 @@ describe("activity", () => {
     const items = sortActivity([
       { at: "2026-11-01T08:00:00Z", kind: "call", title: "Call", detail: null, href: null },
       { at: "2026-11-03T08:00:00Z", kind: "email", title: "Reminder", detail: null, href: null, key: "rem-1" },
-      { at: "2026-11-03T08:00:01Z", kind: "email", title: "Reminder (outbox)", detail: null, href: null, key: "rem-1" },
+      { at: "2026-11-03T08:00:01Z", kind: "email", title: "Reminder (email)", detail: null, href: null, key: "rem-1" },
       { at: "2026-11-02", kind: "document", title: "Document", detail: null, href: null },
     ]);
-    expect(items.map((i) => i.title)).toEqual(["Reminder (outbox)", "Document", "Call"]);
+    expect(items.map((i) => i.title)).toEqual(["Reminder (email)", "Document", "Call"]);
   });
 });
 

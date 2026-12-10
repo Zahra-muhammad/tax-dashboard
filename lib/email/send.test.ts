@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { deliverQueued, senderFrom, type OutboxStore, type Transport } from "./send";
+import { deliverQueued, senderFrom, type EmailStore, type Transport } from "./send";
 
 function fakes() {
-  const store: OutboxStore = {
+  const store: EmailStore = {
     queued: vi.fn(async () => [{ id: "1", to_addresses: ["a@client.test"], cc_addresses: [], subject: "s", html: "h" }]),
     markSent: vi.fn(async () => undefined),
     markFailed: vi.fn(async () => undefined),

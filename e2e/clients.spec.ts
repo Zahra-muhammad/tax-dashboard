@@ -12,7 +12,7 @@ test("add a client with Emirates ID, passport, MOA and AOA", async ({ page }) =>
   await page.goto("/clients/new");
   await page.getByLabel("Legal name").fill(name);
   await page.getByLabel("Trade licence expiry").fill("2027-06-30");
-  await page.getByRole("tab", { name: "Identity" }).click();
+  await page.getByRole("button", { name: "Next: Identity" }).click();
   await page.getByLabel("Emirates ID number").fill("784-1990-1234567-1");
   await page.getByLabel("Emirates ID expiry").fill("2028-01-31");
   await page.getByLabel("Passport number").fill("N7654321");
@@ -21,8 +21,9 @@ test("add a client with Emirates ID, passport, MOA and AOA", async ({ page }) =>
   await page.getByLabel("Passport copy").setInputFiles({ name: "passport.pdf", ...pdf });
   await page.getByLabel("MOA (Memorandum of Association)").setInputFiles({ name: "moa.pdf", ...pdf });
   await page.getByLabel("AOA (Articles of Association)").setInputFiles({ name: "aoa.pdf", ...pdf });
-  await page.getByRole("tab", { name: "Tax" }).click();
+  await page.getByRole("button", { name: "Next: Tax" }).click();
   await page.getByLabel("Corporate Tax TRN").fill(fakeTrn());
+  for (const next of ["Contacts", "Group", "Services & plan"]) await page.getByRole("button", { name: `Next: ${next}` }).click();
   await page.getByRole("button", { name: "Add client" }).click();
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(name, { timeout: 30_000 });
@@ -191,6 +192,59 @@ test("'Send a proposal first' opens the proposal builder with the services ticke
   const { data: client } = await db.from("clients").select("id").eq("legal_name", name).single();
   const { count } = await db.from("tasks").select("id", { count: "exact", head: true }).eq("client_id", client?.id);
   expect(count).toBe(0);
+});
+
+test("Add client goes section by section: Next checks each one, and the save is only on the last", async ({ page }) => {
+  await logIn(page, "staff1");
+  await page.goto("/clients/new");
+  const add = page.getByRole("button", { name: "Add client" });
+  const next = (to: string) => page.getByRole("button", { name: `Next: ${to}` });
+  const open = (name: string) => expect(page.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
+  await expect(add).toHaveCount(0);
+
+  // the legal name is needed before going on; Enter goes on too, it doesn't save
+  await next("Identity").click();
+  await expect(page.getByText("Enter the legal name.")).toBeVisible();
+  await open("Company");
+  await page.getByLabel("Legal name").fill("Never Saved LLC");
+  await page.getByLabel("Legal name").press("Enter");
+  await open("Identity");
+  await expect(page.getByText("Section 2 of 6")).toBeVisible();
+  // what was left empty in Company is counted on its tab
+  await expect(page.getByRole("tab", { name: "Company" })).toContainText(/\d yellow boxes still empty/);
+
+  // a wrong number is caught here, not at the end
+  await page.getByLabel("Emirates ID number").fill("123");
+  await next("Tax").click();
+  await expect(page.getByText("An Emirates ID looks like")).toBeVisible();
+  await open("Identity");
+  await page.getByLabel("Emirates ID number").fill("784-1990-1234567-1");
+  await next("Tax").click();
+  await open("Tax");
+  await page.getByRole("button", { name: "Back" }).click();
+  await open("Identity");
+  await expect(page.getByLabel("Emirates ID number")).toHaveValue("784-1990-1234567-1");
+  await next("Tax").click();
+  await page.getByLabel("Corporate Tax TRN").fill("999");
+  await next("Contacts").click();
+  await expect(page.getByText("A TRN has 15 digits.")).toBeVisible();
+  await page.getByLabel("Corporate Tax TRN").fill("");
+  await next("Contacts").click();
+  await page.getByLabel("Email", { exact: true }).fill("not-an-email");
+  await next("Group").click();
+  await expect(page.getByText("Contact 1: Enter the contact's name.")).toBeVisible();
+  await page.getByLabel("Email", { exact: true }).fill("");
+  await next("Group").click();
+  await expect(add).toHaveCount(0);
+  await next("Services & plan").click();
+
+  // the last section: the save, and what is still empty with a way back
+  await expect(add).toBeVisible();
+  const left = page.getByTestId("still-empty");
+  await expect(left).toContainText("You can still add the client");
+  await left.getByRole("button", { name: /^Tax \(\d\)$/ }).click();
+  await open("Tax");
+  // nothing is saved by this test
 });
 
 test("fields that still need an answer are yellow until they are filled in", async ({ page }) => {

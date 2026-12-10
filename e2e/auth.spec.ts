@@ -46,15 +46,16 @@ test("a wrong password shows a plain message", async ({ page }) => {
   await expect(page.getByRole("alert").filter({ hasText: "don't match" })).toBeVisible();
 });
 
-test("Admin sees everything, including Settings and the Outbox", async ({ page }) => {
+test("Admin sees everything, including Settings", async ({ page }) => {
   const user = await logIn(page, "admin");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(user.fullName.split(" ")[0] ?? "");
   // no DEMO DATA strip (user, 10 Dec 2026): demo data is removed from the terminal (npm run seed:reset)
   await expect(page.getByTestId("demo-banner")).toHaveCount(0);
   const labels = await sidebarLabels(page);
-  for (const item of ["Dashboard", "My Work", "Calendar", "Clients", "Proposals", "Payments", "Team", "Settings", "Outbox"]) {
+  for (const item of ["Dashboard", "My Work", "Calendar", "Clients", "Proposals", "Payments", "Team", "Settings"]) {
     expect(labels).toContain(item);
   }
+  expect(labels).not.toContain("Outbox"); // removed (user, 10 Dec 2026)
   await page.goto("/settings/general");
   await expect(page.getByText("Minimum fee before Head approval (AED)")).toBeVisible();
   await page.goto("/team");
@@ -79,7 +80,7 @@ test("Staff can't open Settings or Team", async ({ page }) => {
   expect(labels).not.toContain("Team");
   expect(labels).not.toContain("Settings");
   expect(labels).not.toContain("Outbox");
-  for (const path of ["/settings", "/settings/general", "/settings/users", "/team", "/outbox"]) {
+  for (const path of ["/settings", "/settings/general", "/settings/users", "/team"]) {
     await page.goto(path);
     await expect(page.getByTestId("no-access"), path).toBeVisible();
   }

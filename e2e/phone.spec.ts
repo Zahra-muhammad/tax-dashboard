@@ -13,7 +13,7 @@ test.skip(!supabaseConfigured, "Supabase is not configured in .env.local");
 const PAGES = [
   "/dashboard", "/dashboard/slip", "/my-work", "/my-work?view=board", "/tasks", "/tasks/new", "/clients", "/clients/new", "/clients/import",
   "/calendar", "/services/ct", "/services/vat", "/services/tp", "/services/einvoicing", "/services/pillar-two",
-  "/proposals", "/proposals/new", "/payments", "/payments?filter=all", "/calculator", "/calculator/ct", "/calculator/vat", "/team", "/outbox", "/account",
+  "/proposals", "/proposals/new", "/payments", "/payments?filter=all", "/calculator", "/calculator/ct", "/calculator/vat", "/team", "/account",
   "/settings/general", "/settings/users", "/settings/services", "/settings/trackers", "/settings/rules", "/settings/holidays",
   "/settings/templates", "/settings/bundles", "/settings/approval", "/settings/jobs", "/settings/audit", "/settings/assistant", "/notifications", "/payments/new",
 ];

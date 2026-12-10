@@ -30,7 +30,7 @@ describe("repeating work: run the daily job for a fake date", () => {
     await loadDemoData(db, users, isoDate("2026-11-21"));
   });
 
-  it("creates the new VAT and CT return tasks on 1 January 2027, with data-request emails held in the outbox", async () => {
+  it("creates the new VAT and CT return tasks on 1 January 2027, with data-request emails held", async () => {
     const expectedQuarterly = await n(
       db,
       `select count(*)::int as n from public.recurrences r join public.clients c on c.id = r.client_id join public.services s on s.id = r.service_id
@@ -141,7 +141,7 @@ describe("reminders: a client missing documents", () => {
     expect(await clientReminders()).toBe(3);
   });
 
-  it("nothing was sent: every email is held in the outbox while EMAIL_LIVE is off", async () => {
+  it("nothing was sent: every email is held while EMAIL_LIVE is off", async () => {
     expect(await n(db, `select count(*)::int as n from public.email_outbox where status = 'held'`)).toBe(3);
     expect(await n(db, `select count(*)::int as n from public.email_outbox where status in ('queued', 'sent')`)).toBe(0);
   });
@@ -205,7 +205,7 @@ describe("renewals: 30 days before expiry", () => {
     expect(await n(db, `select count(*)::int as n from public.reminders where kind in ('licence_renewal', 'retainer_renewal')`)).toBe(0);
   });
 
-  it("30 days before: the client is reminded about the licence (held in the outbox), the owner and the proposal's author are notified", async () => {
+  it("30 days before: the client is reminded about the licence (held), the owner and the proposal's author are notified", async () => {
     await runJobsAsRole(db, isoDate("2027-03-01"), { emailLive: false });
     expect(await n(db, `select count(*)::int as n from public.reminders where client_id = $1 and kind = 'licence_renewal'`, [clientId])).toBe(1);
     expect(await n(db, `select count(*)::int as n from public.reminders where client_id = $1 and kind = 'retainer_renewal'`, [clientId])).toBe(1);

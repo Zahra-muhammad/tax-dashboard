@@ -2,13 +2,14 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { sendReminderAction } from "@/app/(app)/tasks/actions";
 import { assignTasksAction } from "@/app/(app)/team/actions";
 import { think } from "@/lib/assistant/brain";
 import { actionSchema, draftSchema, OUTCOMES, replySchema, type AssistantAction, type ChatTurn } from "@/lib/assistant/types";
 import { getCurrentUser, type CurrentUser } from "@/lib/auth/session";
-import { assistantData, assistantEnabled, assistantModel } from "@/lib/data/assistant";
+import { assistantData, assistantEnabled, assistantModel, warmUpAssistant } from "@/lib/data/assistant";
 import { rowsOf } from "@/lib/data/must";
 import { friendlyError, logError } from "@/lib/log-error";
 import { emailNotificationsSoon } from "@/lib/notifications/deliver";
@@ -68,6 +69,7 @@ async function myTurns(supabase: SupabaseClient, userId: string, limit: number):
 export async function loadChatAction(): Promise<{ turns: ChatTurn[] } | { error: string }> {
   const { user, supabase, on } = await start();
   if (!on) return { error: OFF };
+  after(warmUpAssistant);
   try {
     return { turns: (await myTurns(supabase, user.id, CHAT_LENGTH)).map(toTurn) };
   } catch (error) {

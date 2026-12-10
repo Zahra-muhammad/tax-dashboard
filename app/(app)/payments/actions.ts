@@ -10,6 +10,7 @@ import { loadInvoice } from "@/lib/data/invoices";
 import { rowsOf } from "@/lib/data/must";
 import { loadTaxRules } from "@/lib/data/rules";
 import { DOCUMENT_BUCKET } from "@/lib/documents";
+import { emailNote } from "@/lib/email/note";
 import { queueClientEmail } from "@/lib/email/queue";
 import { fmtDate } from "@/lib/format";
 import { friendlyError, logError } from "@/lib/log-error";
@@ -29,7 +30,7 @@ export interface PayState {
   emailFailed?: boolean;
 }
 
-/** Raises the tax invoice (next number), then emails it with the PDF (outbox). */
+/** Raises the tax invoice (next number), then emails it with the PDF. */
 export async function raiseInvoiceAction(id: string, dateOfSupply: string | null): Promise<PayState> {
   await getCurrentUser();
   const invId = z.uuid().parse(id);
@@ -45,7 +46,7 @@ export async function raiseInvoiceAction(id: string, dateOfSupply: string | null
       const pdf = await renderToBuffer(createElement(TaxInvoicePdf, { doc }) as Parameters<typeof renderToBuffer>[0]);
       const path = `invoices/${invId}/${doc.number}.pdf`;
       await supabase.storage.from(DOCUMENT_BUCKET).upload(path, new Uint8Array(pdf), { contentType: "application/pdf", upsert: false });
-      await queueClientEmail(supabase, {
+      const email = await queueClientEmail(supabase, {
         templateKey: "invoice",
         clientId: inv.client_id,
         invoiceId: invId,
@@ -53,6 +54,11 @@ export async function raiseInvoiceAction(id: string, dateOfSupply: string | null
         dedupeKey: `invoice:${invId}`,
         attachments: [{ filename: `${doc.number}.pdf`, path }],
       });
+      if (!email.queued) {
+        revalidatePath(`/payments/${invId}`);
+        revalidatePath("/payments");
+        return { ok: true, emailFailed: true, message: `Invoice ${String(no)} raised, but no email was made: ${email.reason} Save the PDF and send it yourself.` };
+      }
     }
   } catch (e) {
     logError(e, { where: "invoice email" });
@@ -60,7 +66,7 @@ export async function raiseInvoiceAction(id: string, dateOfSupply: string | null
   }
   revalidatePath(`/payments/${invId}`);
   revalidatePath("/payments");
-  return { ok: true, message: `Invoice ${String(no)} raised. The email with the PDF is in the outbox.` };
+  return { ok: true, message: `Invoice ${String(no)} raised. ${emailNote("The email with the PDF is on its way to the client.", "save the PDF and send it yourself")}` };
 }
 
 export async function noChargeAction(_prev: PayState, formData: FormData): Promise<PayState> {

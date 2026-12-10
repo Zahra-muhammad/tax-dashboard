@@ -185,4 +185,34 @@ describe("creating tasks", () => {
     const t = await db.query<{ fresh: boolean }>(`select last_update_at > now() - interval '1 minute' as fresh from public.tasks where id = $1`, [t3]);
     expect(t.rows[0]?.fresh).toBe(true);
   });
+
+  // user, 10 Dec 2026: "only keep the checklist for the person under the service … but let them see"
+  it("only the person doing the work (or the Head) ticks its checklist; everyone can see it", async () => {
+    const make = async (assignee: string | null) =>
+      (await actAs(db, head, () => db.query<{ id: string }>(`select public.create_task($1::jsonb) as id`, [JSON.stringify({ client_id: clientId, service_id: svc["CT-1.1"], assignee_id: assignee })]))).rows[0]?.id;
+    const tick = (who: string, task: string | undefined, on = true) =>
+      actAs(db, who, () => db.query(`update public.task_checklist set received = $2, received_at = case when $2 then now() end where task_id = $1 and sort_order = 1`, [task, on]));
+    const ticked = async (task: string | undefined) => (await db.query<{ n: number }>(`select count(*)::int as n from public.task_checklist where task_id = $1 and received`, [task])).rows[0]?.n;
+
+    const mine = await make(staff);
+    expect((await actAs(db, staff2, () => db.query(`select id from public.task_checklist where task_id = $1`, [mine]))).rows.length).toBeGreaterThan(0);
+    expect(await refused(tick(staff2, mine))).toMatch(/Only the person this work is assigned to/);
+    expect(await refused(actAs(db, staff2, () => db.query(`insert into public.task_checklist (task_id, label) values ($1, 'Extra paper')`, [mine])))).toMatch(/Only the person this work is assigned to/);
+    expect(await ticked(mine)).toBe(0);
+    await tick(staff, mine);
+    expect(await ticked(mine)).toBe(1);
+    await tick(head, mine, false);
+    expect(await ticked(mine)).toBe(0);
+
+    // given to somebody else: the checklist goes with it
+    await actAs(db, head, () => db.query(`select public.reassign_tasks(array[$1]::uuid[], $2, null)`, [mine, staff2]));
+    expect(await refused(tick(staff, mine))).toMatch(/Only the person this work is assigned to/);
+    await tick(staff2, mine);
+    expect(await ticked(mine)).toBe(1);
+
+    // nobody has it yet: nothing is stuck
+    const free = await make(null);
+    await tick(staff, free);
+    expect(await ticked(free)).toBe(1);
+  });
 });

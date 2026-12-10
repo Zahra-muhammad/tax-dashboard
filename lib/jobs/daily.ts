@@ -17,7 +17,7 @@ import { loadJobContext, notify, numberList, numberValue, queueJobEmail, recordR
 import { clientDocThresholdsReached, duePeriods, followUpBucket, newThresholds, staffDeadlineThresholdsReached } from "./plan";
 
 export interface JobOptions {
-  /** EMAIL_LIVE === "true": emails are queued to send; otherwise held in the outbox */
+  /** EMAIL_LIVE === "true": emails are queued to send; otherwise held and never sent */
   emailLive: boolean;
 }
 
@@ -118,7 +118,7 @@ const recurrencesJob: JobFn = async (sql, ctx, runDate, opts) => {
       created += 1;
 
       const isVat = service.code === "VAT-2.4";
-      const outbox = await queueJobEmail(sql, ctx, opts.emailLive, {
+      const email = await queueJobEmail(sql, ctx, opts.emailLive, {
         templateKey: isVat ? "vat_data_request" : "ct_data_request",
         clientId: rec.client_id,
         taskId,
@@ -129,7 +129,7 @@ const recurrencesJob: JobFn = async (sql, ctx, runDate, opts) => {
           checklist_html: listHtml(ctx.serviceDocs.get(rec.service_id) ?? []),
         },
       });
-      if (outbox) emails += 1;
+      if (email) emails += 1;
       const assignee = p?.assignee_id ?? rec.owner_id;
       if (assignee) await notify(sql, assignee, "new_repeating_task", `New ${service.shortName}: ${rec.legal_name}`, period.label, `/tasks/${taskId}`);
     }
@@ -194,7 +194,7 @@ const remindersJob: JobFn = async (sql, ctx, runDate, opts) => {
       for (const d of record) await recordReminder(sql, { taskId: t.id, clientId: t.client_id, audience: "client", kind: `missing_docs_day_${d}`, runDate, dedupeKey: `client_docs:${t.id}:${d}` });
       if (send !== null) {
         const missing = await sql.query<{ label: string }>(`select label from public.task_checklist where task_id = $1 and required and not received and archived_at is null order by sort_order`, [t.id]);
-        const outbox = await queueJobEmail(sql, ctx, opts.emailLive, {
+        const email = await queueJobEmail(sql, ctx, opts.emailLive, {
           templateKey: "document_reminder",
           clientId: t.client_id,
           taskId: t.id,
@@ -206,7 +206,7 @@ const remindersJob: JobFn = async (sql, ctx, runDate, opts) => {
             checklist_html: listHtml(missing.rows.map((m) => m.label)),
           },
         });
-        if (outbox) out.client_reminders += 1;
+        if (email) out.client_reminders += 1;
         if (send === lastClientDay && !["not_responding", "inactive"].includes(t.client_status)) {
           await sql.query(`update public.clients set status = 'not_responding' where id = $1`, [t.client_id]);
           t.client_status = "not_responding";

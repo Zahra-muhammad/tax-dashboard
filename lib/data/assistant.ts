@@ -4,10 +4,9 @@ import { z } from "zod";
 import type { BrainData, LocalModel } from "@/lib/assistant/brain";
 import { readChecklistFile, readGuideFiles } from "@/lib/assistant/files";
 import { docKey, ruleDocs, serviceDocs, type Doc, type GuidePage, type RuleText, type ServiceInfo } from "@/lib/assistant/knowledge";
-import { embed, localModel, modelConfig } from "@/lib/assistant/model";
+import { embed, localModel, modelConfig, warmUp } from "@/lib/assistant/model";
 import { buildNav, type Role } from "@/lib/auth/permissions";
 import type { CurrentUser } from "@/lib/auth/session";
-import { emailLive } from "@/lib/env";
 import { logError } from "@/lib/log-error";
 import { loadNotifications } from "@/lib/notifications/data";
 import { openLink } from "@/lib/notifications/types";
@@ -144,9 +143,15 @@ export function assistantData(supabase: SupabaseClient, user: CurrentUser, path:
       if (d?.result.kind === "date") return formatDate(d.result.date as IsoDate);
       return "none worked out. You can type one on the task.";
     },
-    pages: searchPages(buildNav(user.role, { emailLive: emailLive(), myOpenTasks: 0 }), user.role),
+    pages: searchPages(buildNav(user.role, { myOpenTasks: 0 }), user.role),
     open: (link) => openLink(link, user.role),
   };
+}
+
+/** Someone opened the assistant: load our model in the background, so the first answer is quick. */
+export async function warmUpAssistant(): Promise<void> {
+  const config = modelConfig();
+  if (config) await warmUp(config);
 }
 
 /** Our own model, when one is set up in .env.local (OLLAMA_URL). */

@@ -268,6 +268,7 @@ export function CalculatorApp(props: CalculatorAppProps) {
           clientId: props.task!.clientId,
           taskId: props.task!.id,
           docType: kind === 'fs' || kind === 'tb' || kind === 'fs_tb' || kind === 'gl' ? 'Financial Statements' : 'Other',
+          tick: kind === 'fs' || kind === 'fs_tb', // a trial balance alone isn't the financial statements
         });
         if ('id' in r) storedIds.push(r.id);
         else notStored.push(f.name);
@@ -360,6 +361,7 @@ export function CalculatorApp(props: CalculatorAppProps) {
         clientId: client.id,
         taskId: ret.taskId,
         docType: f.detected === 'fs' || f.detected === 'tb' || f.detected === 'fs_tb' || f.detected === 'gl' ? 'Financial Statements' : 'Other',
+        tick: f.detected === 'fs' || f.detected === 'fs_tb',
       });
       if ('id' in r) {
         ids.push(r.id);

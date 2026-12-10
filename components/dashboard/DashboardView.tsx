@@ -103,7 +103,8 @@ export function DashboardView({
   today: IsoDate;
   dashboard: Dashboard;
   tasks: TaskRow[];
-  feed: FeedItem[];
+  /** null = the updates couldn't be read just now (never shown as "no updates") */
+  feed: FeedItem[] | null;
   passwordChanged?: boolean;
   markAllReadAction?: () => Promise<void>;
 }) {
@@ -276,7 +277,7 @@ export function DashboardView({
             title="Updates"
             meta={
               <span className="flex items-center gap-1">
-                {!feed.some((n) => n.unread) ? null : markAllReadAction ? (
+                {!feed?.some((n) => n.unread) ? null : markAllReadAction ? (
                   <form action={markAllReadAction}>
                     <Button type="submit" variant="ghost" className="h-6 px-1.5 text-[13px] font-normal text-muted">
                       Mark all read
@@ -293,7 +294,11 @@ export function DashboardView({
               </span>
             }
           >
-            {feed.length === 0 ? (
+            {feed === null ? (
+              <p role="alert" className="px-5 py-8 text-center text-[13px] text-muted">
+                Updates can’t be shown right now. Everything else on this page is up to date.
+              </p>
+            ) : feed.length === 0 ? (
               <div className="border-t border-divider">
                 <EmptyState title="No updates yet" />
               </div>

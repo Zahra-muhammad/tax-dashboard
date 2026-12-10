@@ -6,10 +6,10 @@ One record for each client, typed once and used everywhere: tasks, proposals, em
 
 ## How to add a client
 1. Press “Add client”.
-2. Fill in the yellow fields. They turn white when they are filled in.
-3. On the last tab, “Services & plan”, tick the services the client takes.
+2. Fill in the yellow fields, then press “Next” to go to the next section: Company, Identity, Tax, Contacts, Group. “Back” takes you back.
+3. On the last section, “Services & plan”, tick the services the client takes.
 4. Choose “Work is agreed: start it now” or “Send a proposal first”.
-5. Press “Add client”.
+5. Press “Add client”. The button is only on the last section. Yellow fields you left empty can be filled in later.
 
 ## How to find a client
 Type the name, TRN or licence number in the search box on Clients. Or press “/” anywhere and use “Search anything”.
@@ -24,6 +24,7 @@ Open the client. On the Overview, open “Add a contact”, fill in the name and
 1. Open the client and go to Documents.
 2. Open “Upload a document”.
 3. Choose the type, add the expiry date if it has one, choose the file and press “Upload”.
+4. If the client's open work asks for this document, its checklist item is ticked by itself.
 
 ## How to note a call or a message with a client
 Open the client, press “Log contact”, choose how (call, WhatsApp, meeting), write what was said and press “Log it”.

@@ -28,11 +28,47 @@ test("create a task: checklist copied, deadline from the rule; Pillar Two can't 
   await expect(page.getByRole("checkbox", { name: /Audited Financial Statements/ })).toBeVisible();
 });
 
+test("the client's Services tab shows the work in full, also after a look at another tab", async ({ page }) => {
+  await logIn(page, "staff1");
+  await page.goto("/my-work");
+  await page.goto(`/clients/${client.id}`);
+  const tabs = page.getByRole("navigation", { name: "Client sections" });
+  const full = async () => {
+    await expect(page.getByRole("heading", { name: /CT Return Preparation & Filing/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("list", { name: "Stages" })).toBeVisible();
+    for (const card of ["Checklist", "Timeline", "Comments", "Actions", "Details", "History"]) await expect(page.getByRole("heading", { name: card, exact: true }), card).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: /Audited Financial Statements/ })).toBeVisible();
+  };
+  // from the client
+  await tabs.getByRole("link", { name: /^Services/ }).click();
+  await full();
+  // from the task's own page: Overview, and back to the same piece of work
+  const { data: task } = await testAdmin().from("tasks").select("id").eq("client_id", client.id).single();
+  await page.goto(`/tasks/${task?.id}`);
+  await full();
+  await tabs.getByRole("link", { name: /^Overview/ }).click();
+  await expect(page.getByTestId("client-services")).toBeVisible({ timeout: 30_000 });
+  await tabs.getByRole("link", { name: /^Services/ }).click();
+  await expect(page).toHaveURL(new RegExp(`tab=services&task=${task?.id}`));
+  await full();
+});
+
+test("New task from a client's page lists only that client's services", async ({ page }) => {
+  await logIn(page, "staff1");
+  await page.goto(`/clients/${client.id}`);
+  await page.getByRole("link", { name: "New task" }).click();
+  await expect(page.getByText("Only this client's services are listed.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByLabel("Client", { exact: true })).toHaveValue(client.name);
+  expect(await page.getByLabel("Service").locator("option").allInnerTexts()).toEqual(["Choose a service", "CT-1.4 CT Return Preparation & Filing"]);
+  await page.getByRole("link", { name: "Show all services" }).click();
+  await expect(page.getByLabel("Service").locator("option", { hasText: "VAT-2.1" })).toHaveCount(1);
+  await expect(page.getByLabel("Client", { exact: true }).locator("option:checked")).toHaveText(client.name);
+});
+
 test("move stages: forward by clicking, backwards needs a reason", async ({ page }) => {
   await logIn(page, "staff1");
   // the task the first test made for the [TEST] client
   await page.goto(`/clients/${client.id}?tab=services`);
-  await page.getByRole("link", { name: /CT Return/ }).first().click();
   const stages = page.getByRole("list", { name: "Stages" });
   const next = stages.getByRole("button").filter({ hasNotText: "✓" }).nth(1);
   const nextName = (await next.innerText()).trim();

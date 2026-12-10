@@ -107,11 +107,11 @@ describe.skipIf(!configured)("live Supabase: direct API calls as Staff are refus
     expect(error?.message ?? "").toMatch(/permission denied/i);
   });
 
-  it("can't read full identity numbers or the outbox", async () => {
+  it("can't read full identity numbers or the saved emails", async () => {
     const identity = await staff.from("client_identity").select("*").limit(1);
     expect(identity.error).not.toBeNull();
-    const outbox = await staff.from("email_outbox").select("*");
-    expect(outbox.data ?? []).toEqual([]);
+    const emails = await staff.from("email_outbox").select("*");
+    expect(emails.data ?? []).toEqual([]);
   });
 
   it("can't write a calculation or its lines directly, or approve a draft (Phase 8)", async () => {

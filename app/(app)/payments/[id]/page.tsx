@@ -2,11 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { SavePdf } from "@/components/payments/SavePdf";
 import { CreditNoteForm, NoChargeForm, PaymentForm, RaiseInvoice } from "@/components/payments/PaymentControls";
 import { Card, CardHeader, EmptyState, Pill } from "@/components/ui/basics";
 import { FormMessage } from "@/components/ui/form";
 import { getCurrentUser } from "@/lib/auth/session";
 import { loadInvoice } from "@/lib/data/invoices";
+import { emailNote } from "@/lib/email/note";
+import { emailLive } from "@/lib/env";
 import { loadTaxRules } from "@/lib/data/rules";
 import { fmtDate } from "@/lib/format";
 import { formatAed } from "@/lib/money";
@@ -53,12 +56,21 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
   return (
     <>
       <div className="mb-5">
-        <p className="text-[13px] text-muted"><Link href={`/clients/${inv.client_id}?tab=fees`} className="hover:underline">{inv.client.legal_name}</Link>{inv.proposal ? ` · ${inv.proposal.ref_no}` : ""}</p>
-        <h1 className="text-[22px] font-semibold tracking-tight">{inv.invoice_no ?? "Invoice not raised yet"}</h1>
-        <div className="mt-1.5 flex flex-wrap gap-2">
-          <Pill tone={inv.status === "received" ? "green" : inv.status === "overdue" ? "red" : inv.status === "to_raise" ? "amber" : "grey"}>{INVOICE_STATUS_LABELS[inv.status] ?? inv.status}</Pill>
-          {inv.no_charge_reason ? <Pill>{inv.no_charge_reason}</Pill> : null}
-          {issued ? <a href={`/api/invoices/${id}/pdf`} target="_blank" rel="noreferrer" className="text-[13px] underline">Tax invoice PDF</a> : null}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-[13px] text-muted"><Link href={`/clients/${inv.client_id}?tab=fees`} className="hover:underline">{inv.client.legal_name}</Link>{inv.proposal ? ` · ${inv.proposal.ref_no}` : ""}</p>
+            <h1 className="text-[22px] font-semibold tracking-tight">{inv.invoice_no ?? "Invoice not raised yet"}</h1>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              <Pill tone={inv.status === "received" ? "green" : inv.status === "overdue" ? "red" : inv.status === "to_raise" ? "amber" : "grey"}>{INVOICE_STATUS_LABELS[inv.status] ?? inv.status}</Pill>
+              {inv.no_charge_reason ? <Pill>{inv.no_charge_reason}</Pill> : null}
+            </div>
+          </div>
+          {issued || inv.status === "to_raise" ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <a href={`/api/invoices/${id}/pdf`} target="_blank" rel="noreferrer" className="text-[13px] font-medium text-azure-strong hover:underline">Open PDF</a>
+              <SavePdf invoiceId={id} no={inv.invoice_no} button />
+            </div>
+          ) : null}
         </div>
         {saved === "1" && !issued ? (
           <div className="mt-3"><FormMessage tone="success">Saved. Check it below, then press Raise invoice: only then does it get its number and go to the client.</FormMessage></div>
@@ -68,8 +80,8 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           <div className="mt-3">
             <FormMessage tone="success">
               {raised === "1"
-                ? `Invoice ${inv.invoice_no} raised. The email with the PDF is in the outbox.`
-                : `Invoice ${inv.invoice_no} raised, but the email couldn't be prepared. Send the PDF by hand.`}
+                ? `Invoice ${inv.invoice_no} raised. ${emailNote("The email with the PDF is on its way to the client.", "save the PDF and send it yourself")}`
+                : `Invoice ${inv.invoice_no} raised, but the email couldn't be made (does the client have a contact with an email?). Save the PDF and send it yourself.`}
             </FormMessage>
           </div>
         ) : null}
@@ -104,7 +116,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
 
           {inv.status === "to_raise" ? (
             <Card>
-              <CardHeader title={rs.canRaise ? "Raise invoice" : "Not ready to raise yet"} subtitle={rs.canRaise ? "It gets the next invoice number (no gaps) and is emailed to the client with the PDF." : `Waiting for ${rs.waitingFor}${inv.raise_from && inv.raise_from > today ? ` (${fmtDate(inv.raise_from)})` : ""}.`} />
+              <CardHeader title={rs.canRaise ? "Raise invoice" : "Not ready to raise yet"} subtitle={rs.canRaise ? `It gets the next invoice number (no gaps)${emailLive() ? " and is emailed to the client with the PDF" : ". Emails are switched off: save the PDF and send it yourself"}.` : `Waiting for ${rs.waitingFor}${inv.raise_from && inv.raise_from > today ? ` (${fmtDate(inv.raise_from)})` : ""}.`} />
               <div className="space-y-4 p-5">
                 {rs.canRaise ? <RaiseInvoice id={id} defaultSupply={inv.date_of_supply ?? inv.raise_from ?? today} today={today} issueDays={issueDays} blockers={blockerText} /> : null}
                 <NoChargeForm id={id} />
@@ -137,7 +149,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
               <ul className="divide-y divide-divider">
                 {inv.creditNotes.map((c) => (
                   <li key={c.id} className="px-5 py-2.5 text-[13px]">
-                    <a href={`/api/invoices/${id}/pdf?credit_note=${c.id}`} target="_blank" rel="noreferrer" className="font-medium underline">{c.credit_note_no}</a> · {formatAed(c.total_fils)}
+                    <a href={`/api/invoices/${id}/pdf?credit_note=${c.id}`} target="_blank" rel="noreferrer" className="font-medium underline">{c.credit_note_no}</a> · {formatAed(c.total_fils)} · <SavePdf invoiceId={id} no={c.credit_note_no} creditNoteId={c.id} />
                     <p className="text-muted">{c.reason}</p>
                   </li>
                 ))}
