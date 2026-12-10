@@ -147,7 +147,7 @@ The `.test` addresses can never receive email.
 | `npm run project:mark-test` / `project:mark-live` | Marks the project once as test (finapt-tax-test) or live. Browser tests, live security tests, seed and seed:reset only run on test |
 | `npm run jobs:run` | Runs the daily job now (or `npm run jobs:run -- 2027-01-01` to run it as if it were that date). Needs `JOBS_DB_URL` (section 5). |
 | `npm run assistant:index` | Reads the assistant's guide (`docs/assistant-guide`), the go-live checklist, the tax rules and the services into its search table. Run it after you change a guide file, a tax rule or a service (section 6) |
-| `npm run assistant:check` | Asks Claude one made-up question, to see that `ASSISTANT_API_KEY` works (section 6). Costs less than a cent |
+| `npm run assistant:check` | A short conversation with Claude about a made-up office, to see that `ASSISTANT_API_KEY` works and how it answers (section 6). Costs a few cents |
 | `npm run test:bundle` | After `npm run build`: checks that no secret (service role key, database passwords, Resend key, cron secret) is in the files the browser downloads |
 | `npm run legal:check` | Goes through section 5A rule by rule, the calculator's own numbers, and the brief's section 9 quality rules, and writes [docs/LEGAL_CHECK.md](docs/LEGAL_CHECK.md): rule, code, tests, pass/fail. Run it after `npm run test:e2e`, so the browser tests in section 9 come from that run |
 
@@ -243,7 +243,7 @@ The bell shows what is new for you: work assigned, deadlines 14, 7 and 1 days aw
 
 **The guide** is in [docs/assistant-guide](docs/assistant-guide): one file per page, in simple English. Edit the files, then run `npm run assistant:index`. While nothing is indexed, the app reads the files directly.
 
-Without an AI model the assistant understands set commands ("assign registration work to Priya", "what's overdue") and finds answers by their words. With one it also understands free sentences. There are two ways, and if the model is off, slow or broken the assistant carries on without it.
+Without an AI model the assistant is simple: it understands set commands ("assign registration work to Priya", "what's overdue") and finds answers by their words. With **Claude** it is a real conversation: it remembers the chat, looks up tasks, clients, checklists, the guide and the tax rules, and answers in its own words. With a small model on your own computer it only understands more ways of saying the set commands.
 
 ### With Claude, through an API (works online too)
 
@@ -253,17 +253,19 @@ Without an AI model the assistant understands set commands ("assign registration
 4. **On your computer:** add `ASSISTANT_API_KEY=` and the key to `.env.local`. Run `npm run assistant:check`, then restart `npm run dev`.
 5. **Online:** in Vercel → the project → Settings → Environment Variables, add `ASSISTANT_API_KEY` with the key, for Production. Then redeploy (Deployments → the latest one → Redeploy).
 
-To switch it off, take the key out and redeploy.
+To switch it off, take the key out and redeploy. If Claude can't answer (no credit, down), the simple assistant answers and says so; the Admin also sees the reason.
 
-- **What is sent to Anthropic:** the question as typed, when the assistant can't read it by itself, and text or headings from the guide. Long numbers (Emirates ID, TRN, phone) and email addresses are taken out first. A client's or colleague's **name** someone types does go along.
-- **What is never sent:** client files, tasks, amounts, the rest of the chat, or anything from the database about a client.
+**How the rules are kept:** Claude can only look things up and prepare a card (`lib/assistant/tools.ts`). Before an answer is shown, the app checks that every amount, percentage, date and number of days in it was really looked up, and that every link opens something in this app (`lib/assistant/check.ts`). Tax rules it uses are shown word for word under the answer.
+
+- **What is sent to Anthropic:** the last messages of the chat, and what Claude looks up to answer: **client names, their tasks, stages, deadlines and checklists, colleagues' names and how much work they have**, titles of your notifications, the guide, the tax rules and the services. Long numbers (Emirates ID, TRN, phone) and email addresses are taken out of what people type first.
+- **What is never sent:** files, contact details, TRNs, Emirates ID and passport numbers, comments, calculations, proposals and invoices.
 - **What Anthropic does with it:** by default it doesn't train its models on it, and [normally deletes it within 30 days](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data). FinApt management should agree to this first.
 - **Nothing else changes:** the same Confirm cards, the same permissions, the same log. Tax rules are still shown word for word from Settings.
 
 | `ASSISTANT_MODEL` | Price per million tokens (pieces of words), in / out | About 1,000 questions |
 |---|---|---|
-| `claude-opus-5-5` (the default, the best answers) | $4 / $20 | $10 to $30 |
-| `claude-haiku-5-5` | $0.10 / $0.50 | under $1 |
+| `claude-opus-5-5` (the default, the best answers) | $4 / $20 | $15 to $50 |
+| `claude-haiku-5-5` | $0.10 / $0.50 | about $1 |
 
 The last column is our own estimate; the real use is on the Console's usage page. Prices: [platform.claude.com](https://platform.claude.com/docs/en/about-claude/pricing), checked 10 Dec 2026. With both a Claude key and `OLLAMA_URL`, Claude answers and Ollama only helps to find the right part of the guide.
 

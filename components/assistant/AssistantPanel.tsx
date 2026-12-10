@@ -3,11 +3,21 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { askAssistantAction, cancelAssistantAction, clearChatAction, confirmAssistantAction, loadChatAction, undoAssistantAction } from "@/app/(app)/assistant/actions";
+import { cancelAssistantAction, clearChatAction, confirmAssistantAction, loadChatAction, undoAssistantAction, type OpenChat } from "@/app/(app)/assistant/actions";
 import { gsap, reducedMotion } from "@/components/motion/gsap";
 import { Button, cx } from "@/components/ui/basics";
+import { ask as askServer } from "@/lib/assistant/ask";
+import { blocks, type Inline } from "@/lib/assistant/format";
 import type { AssistantReply, ChatTurn } from "@/lib/assistant/types";
 
+/** Starters for an empty chat with Claude. */
+const IDEAS = (lead: boolean) => [
+  "What should I do first today?",
+  lead ? "Who has the least work right now?" : "What am I still waiting for from clients?",
+  lead ? "Is anything overdue, and who has it?" : "Which of my tasks are due this week?",
+  "How do I raise an invoice?",
+];
+/** Without Claude the assistant knows set commands; these are the first ones. */
 const QUICK = [
   { label: "Assign work", send: "Assign work" },
   { label: "What’s overdue", send: "What's overdue" },
@@ -15,32 +25,80 @@ const QUICK = [
   { label: "How do I…", send: "How do I…" },
 ];
 const CHIP = "rounded-full border border-line bg-card px-2.5 py-1 text-left text-[12px] text-ink transition-colors hover:border-azure hover:text-azure-strong disabled:opacity-50";
+const WAIT = "One moment…";
 const LOST = "The server didn’t answer. Please check your connection and try again.";
 
-/** Plain text with line breaks; **bold** from the guide files is shown bold. */
-function Text({ children }: { children: string }): ReactNode {
+const LINK = "font-medium text-azure-strong hover:underline";
+
+function Words({ parts, onFollow }: { parts: Inline[]; onFollow: () => void }): ReactNode {
+  return parts.map((p, i) =>
+    p.kind === "bold" ? (
+      <strong key={i} className="font-semibold">
+        {p.text}
+      </strong>
+    ) : p.kind === "link" ? (
+      <Link key={i} href={p.href} onClick={onFollow} className={LINK}>
+        {p.text}
+      </Link>
+    ) : (
+      <Fragment key={i}>{p.text}</Fragment>
+    ),
+  );
+}
+
+/** An answer's text: lines, lists, **bold** and links inside the app (lib/assistant/format.ts). */
+function Text({ children, onFollow }: { children: string; onFollow: () => void }): ReactNode {
   return (
-    <p className="whitespace-pre-line">
-      {children.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : <Fragment key={i}>{part}</Fragment>))}
-    </p>
+    <div className="space-y-2 leading-[1.5] break-words">
+      {blocks(children).map((b, i) => {
+        if (b.kind === "text") {
+          return (
+            <p key={i}>
+              {b.lines.map((l, j) => (
+                <Fragment key={j}>
+                  {j ? <br /> : null}
+                  <Words parts={l} onFollow={onFollow} />
+                </Fragment>
+              ))}
+            </p>
+          );
+        }
+        const items = b.items.map((item, j) => (
+          <li key={j} className="pl-0.5 marker:text-muted">
+            <Words parts={item} onFollow={onFollow} />
+          </li>
+        ));
+        return b.numbered ? (
+          <ol key={i} start={b.start} className="list-decimal space-y-1 pl-5">
+            {items}
+          </ol>
+        ) : (
+          <ul key={i} className="list-disc space-y-1 pl-4">
+            {items}
+          </ul>
+        );
+      })}
+    </div>
   );
 }
 
 /**
- * FinApt's own assistant, beside the pages. It answers from our guide and our tax rules and can
- * prepare a change, but only the Confirm button on a card changes anything. It stays open while
- * you move between pages, and knows which page you are on.
+ * The assistant, beside the pages. With Claude it is a conversation; without, it knows set
+ * commands. Either way it can prepare a change, but only the Confirm button on a card changes
+ * anything. It stays open while you move between pages, and knows which page you are on.
  */
 export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const path = usePathname();
   const [turns, setTurns] = useState<ChatTurn[] | null>(null);
-  const [outsideAi, setOutsideAi] = useState(false);
+  const [chat, setChat] = useState<Omit<OpenChat, "turns">>({ outsideAi: false, firstName: "", lead: false });
   const [asking, setAsking] = useState<string | null>(null);
+  const [step, setStep] = useState(WAIT);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const box = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -50,7 +108,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       .then((r) => {
         if (!here) return;
         if ("error" in r) setError(r.error);
-        else setOutsideAi(r.outsideAi);
+        else setChat(r);
         setTurns("error" in r ? [] : r.turns);
       })
       .catch(() => {
@@ -70,7 +128,10 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
   }, []);
 
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+    const last = end.current?.previousElementSibling;
+    // an answer longer than the panel starts at its question, not at its last line
+    if (log.current && last && last.clientHeight > log.current.clientHeight) last.scrollIntoView({ block: "start" });
+    else end.current?.scrollIntoView({ block: "end" });
   }, [turns, asking]);
 
   const ask = useCallback(
@@ -79,9 +140,10 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       if (!q || pending) return;
       setError(null);
       setAsking(q);
+      setStep(WAIT);
       setText("");
       start(async () => {
-        const r = await askAssistantAction({ text: q, path }).catch(() => ({ error: LOST }));
+        const r = await askServer({ text: q, path }, setStep).catch(() => ({ error: LOST }));
         if ("error" in r) {
           setError(r.error);
           setText(q); // nothing typed is lost
@@ -147,13 +209,29 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
         </div>
       </div>
 
-      <div role="log" aria-label="Chat" className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-[13px]">
+      <div ref={log} role="log" aria-label="Chat" className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-[13px]">
         {turns === null ? <p className="text-muted">Loading your chat…</p> : null}
         {turns?.length === 0 && !asking ? (
-          <div className="space-y-1.5 text-muted">
-            <p>Ask me to find or assign work, create a task, remind a colleague, or explain how something works.</p>
-            <p>Nothing changes until you press Confirm.</p>
-          </div>
+          chat.outsideAi ? (
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <p className="text-[17px] font-semibold">Hi{chat.firstName ? ` ${chat.firstName}` : ""}, what can I help with?</p>
+                <p className="text-muted">Ask in your own words, in any language. I can look up tasks, clients and tax rules, and prepare changes. Nothing changes until you press Confirm.</p>
+              </div>
+              <div className="space-y-1.5">
+                {IDEAS(chat.lead).map((q) => (
+                  <button key={q} type="button" disabled={pending} onClick={() => ask(q)} className="block w-full rounded-[10px] border border-line bg-card px-3 py-2 text-left transition-colors hover:border-azure hover:text-azure-strong disabled:opacity-50">
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-1.5 text-muted">
+              <p>Ask me to find or assign work, create a task, remind a colleague, or explain how something works.</p>
+              <p>Nothing changes until you press Confirm.</p>
+            </div>
+          )
         ) : null}
         {(turns ?? []).map((t, i, all) => (
           <div key={t.id} className="space-y-2" data-testid="assistant-turn">
@@ -173,7 +251,14 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
         {asking ? (
           <div className="space-y-2">
             <Question text={asking} />
-            <p className="text-muted">One moment…</p>
+            <p role="status" className="flex items-center gap-2 text-muted">
+              <span aria-hidden className="flex gap-1">
+                {[0, 150, 300].map((ms) => (
+                  <span key={ms} className="size-1.5 animate-pulse rounded-full bg-azure motion-reduce:animate-none" style={{ animationDelay: `${ms}ms` }} />
+                ))}
+              </span>
+              {step}
+            </p>
           </div>
         ) : null}
         <div ref={end} />
@@ -185,13 +270,15 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
             {error}
           </p>
         ) : null}
-        <div className="flex flex-wrap gap-1.5">
-          {QUICK.map((q) => (
-            <button key={q.send} type="button" className={CHIP} disabled={pending} onClick={() => ask(q.send)}>
-              {q.label}
-            </button>
-          ))}
-        </div>
+        {chat.outsideAi ? null : (
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK.map((q) => (
+              <button key={q.send} type="button" className={CHIP} disabled={pending} onClick={() => ask(q.send)}>
+                {q.label}
+              </button>
+            ))}
+          </div>
+        )}
         <form
           className="flex items-end gap-2"
           onSubmit={(e: FormEvent) => {
@@ -212,14 +299,14 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
             rows={1}
             maxLength={1000}
             aria-label="Ask the assistant"
-            placeholder="Type here, for example “what’s overdue”"
+            placeholder={chat.outsideAi ? "Ask anything about your work…" : "Type here, for example “what’s overdue”"}
             className="max-h-28 min-h-9 flex-1 resize-none rounded-[10px] border border-line bg-card px-3 py-2 text-[13px] leading-[18px] [field-sizing:content] placeholder:text-muted focus:border-azure focus:outline-none"
           />
           <Button type="submit" disabled={pending || !text.trim()}>
             Send
           </Button>
         </form>
-        {outsideAi ? <p className="text-[11.5px] text-muted">Your question may go to Claude, an outside AI service. Don’t type ID, passport or bank numbers.</p> : null}
+        {chat.outsideAi ? <p className="text-[11.5px] text-muted">Claude, an outside AI service, answers: your messages and the work it looks up are sent there. Don’t type ID, passport or bank numbers.</p> : null}
       </div>
     </div>
   );
@@ -235,8 +322,6 @@ function Question({ text }: { text: string }) {
     </div>
   );
 }
-
-const LINK = "font-medium text-azure-strong hover:underline";
 
 function List({ reply, onFollow }: { reply: AssistantReply; onFollow: () => void }) {
   if (!reply.list?.length) return null;
@@ -286,8 +371,23 @@ function Answer({
   return (
     <div className="space-y-2.5">
       <span className="sr-only">Assistant: </span>
-      <Text>{r.text}</Text>
+      <Text onFollow={onFollow}>{r.text}</Text>
       <List reply={r} onFollow={onFollow} />
+
+      {r.quotes?.map((q, i) => (
+        <figure key={i} data-testid="assistant-rule" className="rounded-[10px] border-l-[3px] border-azure bg-soft px-3 py-2 text-[12.5px]">
+          <figcaption className="mb-1 text-muted">
+            {q.href ? (
+              <Link href={q.href} onClick={onFollow} className="underline hover:text-ink">
+                {q.label}
+              </Link>
+            ) : (
+              q.label
+            )}
+          </figcaption>
+          <p className="break-words whitespace-pre-line">{q.text}</p>
+        </figure>
+      ))}
 
       {r.card ? (
         <section aria-label={r.card.title} data-testid="assistant-card" className={cx("space-y-2 rounded-[12px] border p-3", waiting ? "border-azure" : "border-line")}>
@@ -379,6 +479,8 @@ function Answer({
           ))}
         </p>
       ) : null}
+
+      {r.note ? <p className="rounded-[8px] bg-amber-bg px-2.5 py-1.5 text-[12px] text-amber-fg">{r.note}</p> : null}
     </div>
   );
 }

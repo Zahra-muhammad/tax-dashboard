@@ -6,53 +6,17 @@ import { after } from "next/server";
 import { z } from "zod";
 import { sendReminderAction } from "@/app/(app)/tasks/actions";
 import { assignTasksAction } from "@/app/(app)/team/actions";
-import { think } from "@/lib/assistant/brain";
-import { actionSchema, draftSchema, OUTCOMES, replySchema, type AssistantAction, type ChatTurn } from "@/lib/assistant/types";
+import type { AssistantAction, ChatTurn } from "@/lib/assistant/types";
 import { getCurrentUser, type CurrentUser } from "@/lib/auth/session";
-import { assistantData, assistantEnabled, assistantModel, usesOutsideAi, warmUpAssistant } from "@/lib/data/assistant";
-import { rowsOf } from "@/lib/data/must";
+import { assistantEnabled, usesOutsideAi, warmUpAssistant } from "@/lib/data/assistant";
+import { ASSISTANT_OFF as OFF, BROKEN, FRESH_MS, myTurns, toTurn, TURN, turnRow, type Done, type Undo } from "@/lib/data/assistant-chat";
 import { friendlyError, logError } from "@/lib/log-error";
 import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { createClient } from "@/lib/supabase/server";
 import { viaAssistant } from "@/lib/supabase/via";
 import { createTaskFrom } from "@/lib/tasks/create";
 
-const OFF = "The assistant is switched off. The Admin can switch it on in Settings → General.";
-const BROKEN = "Something went wrong. Please try again, and tell the Admin if it keeps happening.";
-/** A card or a half-finished question is only good for an hour: the work may have changed since. */
-const FRESH_MS = 60 * 60 * 1000;
 const CHAT_LENGTH = 30;
-
-const undoSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("assign"), personId: z.uuid(), before: z.array(z.object({ id: z.uuid(), assignee_id: z.string().nullable(), due_on: z.string().nullable(), priority: z.string() })) }),
-  z.object({ type: z.literal("remind"), ids: z.array(z.uuid()) }),
-  z.object({ type: z.literal("create_task"), taskId: z.uuid() }),
-]);
-type Undo = z.infer<typeof undoSchema>;
-const resultSchema = z.object({ text: z.string(), href: z.string().nullable(), undo: undoSchema.nullable() });
-type Done = z.infer<typeof resultSchema>;
-
-const turnRow = z.object({
-  id: z.uuid(),
-  question: z.string(),
-  reply: replySchema,
-  draft: draftSchema.nullable().catch(null),
-  action: actionSchema.nullable().catch(null),
-  outcome: z.enum(OUTCOMES),
-  result: resultSchema.nullable().catch(null),
-  created_at: z.string(),
-});
-type TurnRow = z.infer<typeof turnRow>;
-const TURN = "id, question, reply, draft, action, outcome, result, created_at";
-
-const toTurn = (r: TurnRow): ChatTurn => ({
-  id: r.id,
-  question: r.question,
-  reply: r.reply,
-  outcome: r.outcome,
-  after: r.result ? { text: r.result.text, href: r.result.href, canUndo: r.outcome === "done" && r.result.undo !== null } : null,
-  at: r.created_at,
-});
 
 async function start(): Promise<{ user: CurrentUser; supabase: SupabaseClient; on: boolean }> {
   const user = await getCurrentUser();
@@ -60,53 +24,24 @@ async function start(): Promise<{ user: CurrentUser; supabase: SupabaseClient; o
   return { user, supabase, on: await assistantEnabled(supabase) };
 }
 
-async function myTurns(supabase: SupabaseClient, userId: string, limit: number): Promise<TurnRow[]> {
-  // the Admin may read everyone's (for the log), so a chat always asks for one's own
-  const res = await supabase.from("assistant_turns").select(TURN).eq("user_id", userId).is("cleared_at", null).is("archived_at", null).order("created_at", { ascending: false }).limit(limit);
-  return z.array(turnRow).parse(rowsOf(res)).reverse();
+export interface OpenChat {
+  turns: ChatTurn[];
+  /** Claude answers: the panel says so, and what it can help with */
+  outsideAi: boolean;
+  firstName: string;
+  lead: boolean;
 }
 
-export async function loadChatAction(): Promise<{ turns: ChatTurn[]; outsideAi: boolean } | { error: string }> {
+export async function loadChatAction(): Promise<OpenChat | { error: string }> {
   const { user, supabase, on } = await start();
   if (!on) return { error: OFF };
   after(warmUpAssistant);
   try {
-    return { turns: (await myTurns(supabase, user.id, CHAT_LENGTH)).map(toTurn), outsideAi: usesOutsideAi() };
+    const turns = (await myTurns(supabase, user.id, CHAT_LENGTH)).map(toTurn);
+    return { turns, outsideAi: usesOutsideAi(), firstName: user.full_name.split(" ")[0] ?? "", lead: user.role !== "staff" };
   } catch (error) {
     logError(error, { where: "assistant: load chat" });
     return { error: "Your chat couldn't be loaded. Please try again." };
-  }
-}
-
-const askSchema = z.object({
-  text: z.string().trim().min(1, "Type a question first.").max(1000, "Please keep it under 1,000 characters."),
-  path: z.string().max(500).refine((p) => p.startsWith("/") && !p.startsWith("//")).catch("/dashboard"),
-});
-
-/** Reads, answers or asks back. It never changes anything in the app: a change is only offered on a card. */
-export async function askAssistantAction(input: z.input<typeof askSchema>): Promise<{ turn: ChatTurn } | { error: string }> {
-  const p = askSchema.safeParse(input);
-  if (!p.success) return { error: p.error.issues[0]?.message ?? "Type a question first." };
-  const { user, supabase, on } = await start();
-  if (!on) return { error: OFF };
-  try {
-    const last = (await myTurns(supabase, user.id, 1))[0];
-    const open = last && (last.outcome === "asked" || last.outcome === "proposed") && Date.now() - Date.parse(last.created_at) < FRESH_MS ? last : undefined;
-    const thought = await think(p.data.text, open?.draft ?? null, assistantData(supabase, user, p.data.path), assistantModel());
-
-    // a card that wasn't confirmed is off the table as soon as something else is asked
-    const old = await supabase.from("assistant_turns").update({ outcome: "cancelled", decided_at: new Date().toISOString() }).eq("user_id", user.id).eq("outcome", "proposed");
-    if (old.error) throw old.error;
-    const saved = await supabase
-      .from("assistant_turns")
-      .insert({ user_id: user.id, question: p.data.text, page: p.data.path, engine: thought.engine, understood: thought.understood, reply: thought.reply, draft: thought.draft, action: thought.action, outcome: thought.outcome })
-      .select(TURN)
-      .single();
-    if (saved.error) throw saved.error;
-    return { turn: toTurn(turnRow.parse(saved.data)) };
-  } catch (error) {
-    logError(error, { where: "assistant: ask" });
-    return { error: BROKEN };
   }
 }
 

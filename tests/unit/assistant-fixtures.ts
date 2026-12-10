@@ -101,6 +101,12 @@ export function office(role: Role = "head", path = "/dashboard", over: Partial<B
     notifications: async () => [],
     guides: async () => GUIDES,
     knowledge: async () => ({ docs, similar: null }),
+    checklist: async () => [
+      { label: "Trade license", required: true, received: true },
+      { label: "Bank statements", required: true, received: false },
+      { label: "Company stamp", required: false, received: false },
+    ],
+    repeats: async (c) => (c === CORAL ? [{ serviceId: id(34), frequency: "quarterly", nextRun: "2027-03-01" }] : []),
     deadline: async (_s, d) => (d.periodEnd ? "28 Oct 2026" : "not worked out: no date given"),
     pages: [{ label: "Payments", href: "/payments" }],
     open: (link) => openLink(link, role),

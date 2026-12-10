@@ -114,7 +114,7 @@ Still to ask the tax team:
 
 - [ ] **Hosting region.** Approve where client data (Emirates IDs, passports, financial data) may be stored. This decides the live Supabase project's region. It is required by the UAE Personal Data Protection Law (Federal Decree-Law No. 45 of 2021), and **no real client data goes in before it.**
 - [ ] **Who handles data requests:** a client asking for their data gets it from the Admin (client page → export). Name the person responsible.
-- [ ] **Claude in the assistant (outside AI):** decide yes or no. With it, questions staff type (a client's name can be in them) go to Anthropic, which normally deletes them within 30 days. Without a key nothing is sent and the assistant still works with set commands (README section 6).
+- [ ] **Claude in the assistant (outside AI):** decide yes or no. With it, the chat and what Claude looks up go to Anthropic: client names, their tasks, deadlines and checklists, and colleagues' names (never files, contact details, TRNs, ID numbers or money). Anthropic normally deletes it within 30 days. Without a key nothing is sent and the assistant still works with set commands (README section 6).
 - [ ] **Retention:** confirm the policy. The app never deletes anything; tax records are kept at least 7 years for CT, and longer while a refund or audit is open.
 
 ### 2.2 Paid plans and accounts

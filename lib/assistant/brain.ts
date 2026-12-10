@@ -36,6 +36,10 @@ export interface BrainData {
   guides(): Promise<GuidePage[]>;
   /** everything it may answer from, with a local model's closeness scores when there is one */
   knowledge(question: string): Promise<{ docs: Doc[]; similar: ReadonlyMap<string, number> | null }>;
+  /** the checklist of one task */
+  checklist(taskId: string): Promise<{ label: string; required: boolean; received: boolean }[]>;
+  /** a client's repeating returns: the app makes the next task by itself on `nextRun` */
+  repeats(clientId: string): Promise<{ serviceId: string; frequency: string; nextRun: string }[]>;
   /** the legal deadline from the app's own rules, in words ("28 Oct 2026", or why there is none) */
   deadline(serviceId: string, dates: { periodEnd: string | null; eventDate: string | null }): Promise<string>;
   pages: PageEntry[];
@@ -44,19 +48,18 @@ export interface BrainData {
 }
 
 /**
- * Layer 2: an AI model, on our own computer (model.ts) or through an API (claude.ts). Left out
- * when none is set up or it can't be reached.
+ * A small AI model on our own computer (model.ts), for sentences these commands can't read. Left
+ * out when none is set up or it can't be reached. Claude doesn't come through here: with a key it
+ * runs the whole conversation itself (chat.ts), and this brain prepares its cards.
  */
 export interface AiModel {
   /** one of our commands, or null when it isn't sure */
   toCommand(text: string, today: IsoDate): Promise<Command | null>;
   /** an answer made only from these parts of the guide, or null */
   answer(question: string, docs: readonly Doc[]): Promise<string | null>;
-  /** which parts answer a question whose words are in none of them; empty = none. Only Claude can. */
-  find?(question: string, docs: readonly Doc[]): Promise<Doc[]>;
 }
 
-interface Result {
+export interface Result {
   reply: AssistantReply;
   outcome: Outcome;
   draft: Draft | null;
@@ -95,9 +98,14 @@ const numbered = (choices: Draft["choices"]): Partial<AssistantReply> => ({
   options: choices.length <= 6 ? choices.map((c, i) => ({ label: c.label, send: String(i + 1) })) : undefined,
 });
 const withText = (r: Result, before: string): Result => (before ? { ...r, reply: { ...r.reply, text: before + r.reply.text } } : r);
+/** Is a service's legal deadline counted from the end of a period, or from something that happened? */
+export function countedFrom(s: ServiceInfo): { byPeriod: boolean; byEvent: boolean } {
+  const byPeriod = s.ruleType === "months_after_year_end" || s.ruleType === "days_after_period_end";
+  return { byPeriod, byEvent: !byPeriod && s.eventLabel !== null && s.ruleType !== null && s.ruleType !== "manual" };
+}
 const badDate = (d: string | null) => (d ? `“${d}” is in the past, or not a date I can read. ` : "");
 
-class Brain {
+export class Brain {
   constructor(
     private readonly d: BrainData,
     private readonly today: IsoDate,
@@ -116,7 +124,7 @@ class Brain {
 
   // ------------------------------------------------------------- finding the work
 
-  private async openTasks(): Promise<TaskRow[]> {
+  async openTasks(): Promise<TaskRow[]> {
     return applyTaskQuery(await this.d.tasks(), { filter: "open" }, await this.d.ctx()).filter(isAssignable);
   }
 
@@ -313,16 +321,10 @@ class Brain {
   // --------------------------------------------------------------------- create a task
 
   private async createTask(draft: Draft): Promise<Result> {
-    const services = await this.d.services();
     const common = { options: asks(["CT registration", "CT return", "VAT registration", "VAT return"]) };
     if (!draft.serviceId) {
       if (!draft.service) return say("Which service is the task for? For example: “VAT return” or “CT registration”.", "asked", common, { draft: { ...draft, asking: "service" } });
-      const typed = draft.service
-        .replace(/\bcorporat(?:e|ion) tax\b/gi, "CT")
-        .replace(/\btransfer pricing\b/gi, "TP")
-        .replace(/\be-?invoic(?:e|ing)\b/gi, "E-invoicing")
-        .replace(/\breturns\b/gi, "return");
-      const found = matchNames(typed, services, (s) => [`${s.code} ${s.shortName}`, `${s.code} ${s.tax} ${s.name}`], new Set(["service", "the", "a", "an"]));
+      const found = await this.findServices(draft.service);
       const only = found.length === 1 ? found[0] : undefined;
       if (found.length === 0) return say(`I can’t find a service called “${draft.service}”. Which service is the task for?`, "asked", common, { draft: { ...draft, service: null, asking: "service" } });
       if (!only) {
@@ -331,7 +333,7 @@ class Brain {
       }
       draft.serviceId = only.id;
     }
-    const service = services.find((s) => s.id === draft.serviceId);
+    const service = (await this.d.services()).find((s) => s.id === draft.serviceId);
     if (!service) return say("That service no longer exists. Please ask again.", "answered");
     if (!service.enabled) return say(`${service.code} ${service.shortName} is on hold, so no task can be created for it yet.`, "refused");
 
@@ -339,8 +341,7 @@ class Brain {
     const client = await this.client(draft, `Which client is the ${service.shortName} task for?`);
     if ("ask" in client) return client.ask;
 
-    const byPeriod = service.ruleType === "months_after_year_end" || service.ruleType === "days_after_period_end";
-    const byEvent = !byPeriod && service.eventLabel !== null && service.ruleType !== null && service.ruleType !== "manual";
+    const { byPeriod, byEvent } = countedFrom(service);
     if ((byPeriod || byEvent) && !draft.dueKnown) {
       const q = byEvent
         ? `What is this date: “${service.eventLabel}”? Please type it like “31 Dec 2026”.`
@@ -370,6 +371,16 @@ class Brain {
       { card: { title: "Create a task", lines, warnings } },
       { draft: { ...draft, asking: "confirm" }, action: { type: "create_task", clientId: client.value.id, serviceId: service.id, periodEnd, eventDate, personId: draft.personId ?? "", personName: draft.personName ?? "" } },
     );
+  }
+
+  /** The services someone named in their own words, the closest first. */
+  async findServices(name: string): Promise<ServiceInfo[]> {
+    const typed = name
+      .replace(/\bcorporat(?:e|ion) tax\b/gi, "CT")
+      .replace(/\btransfer pricing\b/gi, "TP")
+      .replace(/\be-?invoic(?:e|ing)\b/gi, "E-invoicing")
+      .replace(/\breturns\b/gi, "return");
+    return matchNames(typed, await this.d.services(), (s) => [`${s.code} ${s.shortName}`, `${s.code} ${s.tax} ${s.name}`], new Set(["service", "the", "a", "an"]));
   }
 
   /** Fills in the client, or gives back the question to ask. */
@@ -521,13 +532,11 @@ class Brain {
     const exact = guides.flatMap((g) => g.docs).find((d) => words(d.heading).join(" ") === words(question).join(" "));
     if (exact) return { r: this.fromDocs([exact], null), model: false };
     const { docs, similar } = await this.d.knowledge(question);
-    let found = pickAnswer(search(question, docs, similar));
-    const pointed = found.length === 0 && ai?.find ? await ai.find(question, docs) : [];
-    if (pointed.length) found = pointed;
+    const found = pickAnswer(search(question, docs, similar));
     if (found.length === 0) return { r: say(UNKNOWN_ANSWER, "no_answer", { options: [{ label: "Help with this page", send: "Help with this page" }] }), model: false };
     // tax rules and services are always shown word for word; only the guide may be reworded
     const written = ai && found[0]?.source === "guide" ? await ai.answer(question, found) : null;
-    return { r: this.fromDocs(found, written), model: written !== null || pointed.length > 0 };
+    return { r: this.fromDocs(found, written), model: written !== null };
   }
 
   private fromDocs(docs: readonly Doc[], written: string | null, before = "", outcome: Outcome = "answered"): Result {
@@ -592,7 +601,8 @@ class Brain {
     }
   }
 
-  private carryOn(draft: Draft): Promise<Result> {
+  /** The next step of a request: a question, a refusal, or the card. */
+  carryOn(draft: Draft): Promise<Result> {
     switch (draft.intent) {
       case "assign":
         return this.assign(draft);

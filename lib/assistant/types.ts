@@ -49,7 +49,13 @@ export const replySchema = z.object({
   links: z.array(link).optional(),
   /** where the answer comes from, so staff can check it */
   sources: z.array(z.object({ label: z.string(), href: z.string().nullable() })).optional(),
+  /** tax rules the answer uses, word for word as in Settings */
+  quotes: z.array(z.object({ label: z.string(), text: z.string(), href: z.string().nullable() })).optional(),
   card: z.object({ title: z.string(), lines: z.array(z.string()), warnings: z.array(z.string()) }).optional(),
+  /** who wrote it; left out = our own commands */
+  by: z.literal("claude").optional(),
+  /** something to know about the answer, e.g. that Claude couldn't be reached */
+  note: z.string().optional(),
 });
 export type AssistantReply = z.infer<typeof replySchema>;
 

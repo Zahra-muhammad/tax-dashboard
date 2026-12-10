@@ -212,9 +212,10 @@ const FIGURE = /\b(?:rate|threshold|penalt\w*|fines?|limit|how much|how many|dea
 
 /**
  * The parts that answer a question, best first; empty = "I don't know". `similar` holds a local
- * model's scores when there is one; without it the words alone decide.
+ * model's scores when there is one; without it the words alone decide. `enough` is lower for
+ * Claude, which reads the parts and judges for itself whether they answer the question.
  */
-export function search(question: string, docs: readonly Doc[], similar?: ReadonlyMap<string, number> | null): Found[] {
+export function search(question: string, docs: readonly Doc[], similar?: ReadonlyMap<string, number> | null, enough = ENOUGH): Found[] {
   const asked = [...new Set(stems(words(question.replace(/\be-?invoic(?:es?|ing)\b/gi, "einvoicing")).filter((w) => !STOP.has(w)).join(" ")))];
   if (asked.length === 0 || docs.length === 0) return [];
   const prepared = docs.map((d) => ({ d, head: new Set(stems(d.heading)), title: new Set(stems(d.title)), body: new Set(stems(d.body)) }));
@@ -250,7 +251,7 @@ export function search(question: string, docs: readonly Doc[], similar?: Readonl
         score: (points / (3 * total) + 0.25 * tight + deed + 0.6 * Math.max(0, meaning - 0.5)) * kind,
       };
     })
-    .filter((f) => f.coverage >= ENOUGH)
+    .filter((f) => f.coverage >= enough)
     .sort((a, b) => b.score - a.score || a.doc.order - b.doc.order);
 }
 

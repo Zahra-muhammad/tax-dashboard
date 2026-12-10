@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { AiModel, BrainData } from "@/lib/assistant/brain";
-import { claudeConfig, claudeModel } from "@/lib/assistant/claude";
+import { claudeConfig } from "@/lib/assistant/claude";
 import { readChecklistFile, readGuideFiles } from "@/lib/assistant/files";
 import { docKey, ruleDocs, serviceDocs, type Doc, type GuidePage, type RuleText, type ServiceInfo } from "@/lib/assistant/knowledge";
 import { embed, localModel, modelConfig, warmUp } from "@/lib/assistant/model";
@@ -114,6 +114,10 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
   return () => (value ??= load());
 }
 
+const checkRow = z.object({ label: z.string(), required: z.boolean(), received: z.boolean() });
+
+const repeatRow = z.object({ service_id: z.uuid(), frequency: z.string(), next_run: z.string() });
+
 const clientRow = z.object({ id: z.uuid(), legal_name: z.string(), trade_name: z.string().nullable(), status: z.string() });
 
 /** Everything the assistant can look at for one question, read as the logged-in person. */
@@ -139,6 +143,13 @@ export function assistantData(supabase: SupabaseClient, user: CurrentUser, path:
       const [g, r, s, c, similar] = await Promise.all([guide(), rules(), services(), ctx(), closeness(supabase, question)]);
       return { docs: [...g.guides.flatMap((x) => x.docs), ...g.checklist, ...ruleDocs(r, c.today), ...serviceDocs(s)], similar };
     },
+    async checklist(taskId) {
+      return z.array(checkRow).parse(rowsOf(await supabase.from("task_checklist").select("label, required, received").eq("task_id", taskId).is("archived_at", null).order("sort_order")));
+    },
+    async repeats(clientId) {
+      const res = await supabase.from("recurrences").select("service_id, frequency, next_run").eq("client_id", clientId).eq("active", true).is("archived_at", null);
+      return z.array(repeatRow).parse(rowsOf(res)).map((r) => ({ serviceId: r.service_id, frequency: r.frequency, nextRun: r.next_run }));
+    },
     async deadline(serviceId, dates) {
       const d = await deadlineForService(supabase, serviceId, dates);
       if (d?.result.kind === "date") return formatDate(d.result.date as IsoDate);
@@ -149,9 +160,9 @@ export function assistantData(supabase: SupabaseClient, user: CurrentUser, path:
   };
 }
 
-/** Someone opened the assistant: load our model in the background, so the first answer is quick. */
+/** Someone opened the assistant: load our own model in the background, so the first answer is quick. */
 export async function warmUpAssistant(): Promise<void> {
-  const config = modelConfig();
+  const config = usesOutsideAi() ? null : modelConfig();
   if (config) await warmUp(config);
 }
 
@@ -160,10 +171,8 @@ export function usesOutsideAi(): boolean {
   return claudeConfig() !== null;
 }
 
-/** Claude when FinApt set a key for it (ASSISTANT_API_KEY), else our own model (OLLAMA_URL), else none. */
+/** Our own model (OLLAMA_URL) for the command assistant, or none. */
 export function assistantModel(): AiModel | null {
-  const claude = claudeConfig();
-  if (claude) return claudeModel(claude);
   const config = modelConfig();
   return config ? localModel(config) : null;
 }
