@@ -114,6 +114,7 @@ Still to ask the tax team:
 
 - [ ] **Hosting region.** Approve where client data (Emirates IDs, passports, financial data) may be stored. This decides the live Supabase project's region. It is required by the UAE Personal Data Protection Law (Federal Decree-Law No. 45 of 2021), and **no real client data goes in before it.**
 - [ ] **Who handles data requests:** a client asking for their data gets it from the Admin (client page → export). Name the person responsible.
+- [ ] **Claude in the assistant (outside AI):** decide yes or no. With it, questions staff type (a client's name can be in them) go to Anthropic, which normally deletes them within 30 days. Without a key nothing is sent and the assistant still works with set commands (README section 6).
 - [ ] **Retention:** confirm the policy. The app never deletes anything; tax records are kept at least 7 years for CT, and longer while a refund or audit is open.
 
 ### 2.2 Paid plans and accounts
@@ -162,6 +163,7 @@ Still to ask the tax team:
 - [ ] `SUPABASE_SERVICE_ROLE_KEY`: **server-side only** (never a `NEXT_PUBLIC_` variable, never in Git, never in a message). The app uses it only for Settings → Users, the cron jobs and the login limiter.
 - [ ] `JOBS_DB_URL`: first switch on the limited `finapt_jobs` role with its own long password (README section 5). The daily job never uses the owner's password.
 - [ ] `CRON_SECRET`, `APP_URL` (the live address), optional `SENTRY_DSN`.
+- [ ] `ASSISTANT_API_KEY`: only if management said yes to Claude (2.1). Server-side only.
 - [ ] **Not** `DEMO_PASSWORD` (demo only).
 - [ ] After the build, run `npm run test:bundle`: no secret may reach the files the browser downloads.
 

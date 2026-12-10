@@ -147,6 +147,7 @@ The `.test` addresses can never receive email.
 | `npm run project:mark-test` / `project:mark-live` | Marks the project once as test (finapt-tax-test) or live. Browser tests, live security tests, seed and seed:reset only run on test |
 | `npm run jobs:run` | Runs the daily job now (or `npm run jobs:run -- 2027-01-01` to run it as if it were that date). Needs `JOBS_DB_URL` (section 5). |
 | `npm run assistant:index` | Reads the assistant's guide (`docs/assistant-guide`), the go-live checklist, the tax rules and the services into its search table. Run it after you change a guide file, a tax rule or a service (section 6) |
+| `npm run assistant:check` | Asks Claude one made-up question, to see that `ASSISTANT_API_KEY` works (section 6). Costs less than a cent |
 | `npm run test:bundle` | After `npm run build`: checks that no secret (service role key, database passwords, Resend key, cron secret) is in the files the browser downloads |
 | `npm run legal:check` | Goes through section 5A rule by rule, the calculator's own numbers, and the brief's section 9 quality rules, and writes [docs/LEGAL_CHECK.md](docs/LEGAL_CHECK.md): rule, code, tests, pass/fail. Run it after `npm run test:e2e`, so the browser tests in section 9 come from that run |
 
@@ -231,7 +232,7 @@ The bell shows what is new for you: work assigned, deadlines 14, 7 and 1 days aw
 
 ### The assistant
 
-"Ask the assistant" opens a panel on every page. It finds and assigns work, creates a task, reminds a colleague, and explains how the app works. **No outside AI service is used, and no data leaves our server.**
+"Ask the assistant" opens a panel on every page. It finds and assigns work, creates a task, reminds a colleague, and explains how the app works. **It uses no outside AI service until you add a key for Claude (below).**
 
 - **It can do only what you can do.** It runs as the logged-in person through the same functions and database rules as the screens. Staff can't assign other people's work through it either.
 - **Nothing changes without Confirm.** Every change is shown on a card first. Typing "yes" is not enough. Afterwards there is an Undo button.
@@ -242,9 +243,33 @@ The bell shows what is new for you: work assigned, deadlines 14, 7 and 1 days aw
 
 **The guide** is in [docs/assistant-guide](docs/assistant-guide): one file per page, in simple English. Edit the files, then run `npm run assistant:index`. While nothing is indexed, the app reads the files directly.
 
-### Its own model (optional)
+Without an AI model the assistant understands set commands ("assign registration work to Priya", "what's overdue") and finds answers by their words. With one it also understands free sentences. There are two ways, and if the model is off, slow or broken the assistant carries on without it.
 
-Without a model the assistant understands set commands ("assign registration work to Priya", "what's overdue") and finds answers by their words. With a small open-source model on **your own** computer or server, it also understands free sentences and finds answers by meaning. If the model is off, slow or broken, the assistant carries on without it.
+### With Claude, through an API (works online too)
+
+1. Make an account at [platform.claude.com](https://platform.claude.com). It is separate from a claude.ai account.
+2. Under Billing, buy credit (the smallest amount is $5). Leave automatic top-up off: then it simply stops when the credit is used up.
+3. Make a key on the [API keys](https://platform.claude.com/keys/api-keys) page and copy it. It is shown once. It works like a password: never put it in Git, an email or a chat.
+4. **On your computer:** add `ASSISTANT_API_KEY=` and the key to `.env.local`. Run `npm run assistant:check`, then restart `npm run dev`.
+5. **Online:** in Vercel → the project → Settings → Environment Variables, add `ASSISTANT_API_KEY` with the key, for Production. Then redeploy (Deployments → the latest one → Redeploy).
+
+To switch it off, take the key out and redeploy.
+
+- **What is sent to Anthropic:** the question as typed, when the assistant can't read it by itself, and text or headings from the guide. Long numbers (Emirates ID, TRN, phone) and email addresses are taken out first. A client's or colleague's **name** someone types does go along.
+- **What is never sent:** client files, tasks, amounts, the rest of the chat, or anything from the database about a client.
+- **What Anthropic does with it:** by default it doesn't train its models on it, and [normally deletes it within 30 days](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data). FinApt management should agree to this first.
+- **Nothing else changes:** the same Confirm cards, the same permissions, the same log. Tax rules are still shown word for word from Settings.
+
+| `ASSISTANT_MODEL` | Price per million tokens (pieces of words), in / out | About 1,000 questions |
+|---|---|---|
+| `claude-opus-5-5` (the default, the best answers) | $4 / $20 | $10 to $30 |
+| `claude-haiku-5-5` | $0.10 / $0.50 | under $1 |
+
+The last column is our own estimate; the real use is on the Console's usage page. Prices: [platform.claude.com](https://platform.claude.com/docs/en/about-claude/pricing), checked 10 Dec 2026. With both a Claude key and `OLLAMA_URL`, Claude answers and Ollama only helps to find the right part of the guide.
+
+### With a model on your own computer
+
+Nothing leaves your computer. It also finds answers by meaning.
 
 | Model | What for | Download | Needs |
 |---|---|---|---|
@@ -264,11 +289,11 @@ To try it on Windows:
    ```
    OLLAMA_URL=http://127.0.0.1:11434
    ```
-4. Run `npm run assistant:index`, then restart `npm run dev`. Ask something in your own words; Settings → Assistant log then shows "with the local model".
+4. Run `npm run assistant:index`, then restart `npm run dev`. Ask something in your own words; Settings → Assistant log then shows "with the AI model".
 
 Without a graphics card an answer can take several seconds. The first one is the slowest, because the model has to load.
 
-**The site on Vercel can't reach a model on your own computer.** There the assistant works without a model. To use one in the live app, run the app and Ollama on the same FinApt server or private network. Never open Ollama's port to the internet: it has no password.
+**The site on Vercel can't reach a model on your own computer.** There, use Claude (above) or no model. To use your own one in the live app, run the app and Ollama on the same FinApt server or private network. Never open Ollama's port to the internet: it has no password.
 
 ## 7. How the data is protected
 
@@ -319,7 +344,7 @@ components/calculator/  the calculator's screens ('use client'), with its styles
 lib/jobs/            the daily job (planners are pure; the runner writes to the database)
 lib/team/            workload, approvals, assigning work and the monthly report
 lib/notifications/   what people hear about, and how
-lib/assistant/       our own assistant: commands, matching, the guide, the optional local model
+lib/assistant/       our own assistant: commands, matching, the guide, the optional AI model (Claude or local)
 docs/assistant-guide/  what the assistant explains: one file per page, yours to edit
 lib/                 money (fils), masking, permissions, emails, PDFs, Supabase clients
 supabase/migrations/ database: tables, security rules, reference data (services, checklists, tax rules)

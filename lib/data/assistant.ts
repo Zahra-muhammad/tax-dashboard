@@ -1,7 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import type { BrainData, LocalModel } from "@/lib/assistant/brain";
+import type { AiModel, BrainData } from "@/lib/assistant/brain";
+import { claudeConfig, claudeModel } from "@/lib/assistant/claude";
 import { readChecklistFile, readGuideFiles } from "@/lib/assistant/files";
 import { docKey, ruleDocs, serviceDocs, type Doc, type GuidePage, type RuleText, type ServiceInfo } from "@/lib/assistant/knowledge";
 import { embed, localModel, modelConfig, warmUp } from "@/lib/assistant/model";
@@ -154,8 +155,15 @@ export async function warmUpAssistant(): Promise<void> {
   if (config) await warmUp(config);
 }
 
-/** Our own model, when one is set up in .env.local (OLLAMA_URL). */
-export function assistantModel(): LocalModel | null {
+/** Is an outside AI service (Claude) set up? The screens say so wherever people type a question. */
+export function usesOutsideAi(): boolean {
+  return claudeConfig() !== null;
+}
+
+/** Claude when FinApt set a key for it (ASSISTANT_API_KEY), else our own model (OLLAMA_URL), else none. */
+export function assistantModel(): AiModel | null {
+  const claude = claudeConfig();
+  if (claude) return claudeModel(claude);
   const config = modelConfig();
   return config ? localModel(config) : null;
 }

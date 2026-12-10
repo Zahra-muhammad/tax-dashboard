@@ -35,6 +35,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const path = usePathname();
   const [turns, setTurns] = useState<ChatTurn[] | null>(null);
+  const [outsideAi, setOutsideAi] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +50,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       .then((r) => {
         if (!here) return;
         if ("error" in r) setError(r.error);
+        else setOutsideAi(r.outsideAi);
         setTurns("error" in r ? [] : r.turns);
       })
       .catch(() => {
@@ -150,7 +152,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
         {turns?.length === 0 && !asking ? (
           <div className="space-y-1.5 text-muted">
             <p>Ask me to find or assign work, create a task, remind a colleague, or explain how something works.</p>
-            <p>I run on FinApt’s own server. Nothing changes until you press Confirm.</p>
+            <p>Nothing changes until you press Confirm.</p>
           </div>
         ) : null}
         {(turns ?? []).map((t, i, all) => (
@@ -217,6 +219,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
             Send
           </Button>
         </form>
+        {outsideAi ? <p className="text-[11.5px] text-muted">Your question may go to Claude, an outside AI service. Don’t type ID, passport or bank numbers.</p> : null}
       </div>
     </div>
   );

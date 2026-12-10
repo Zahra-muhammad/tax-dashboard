@@ -16,4 +16,7 @@ Press “Undo” under its answer. Work that someone changed since then stays as
 Press “Clear chat” at the top of the panel. The Admin's log keeps the questions.
 
 ## What the assistant never does
-It never files with the FTA, never sends anything to a client, never deletes, and never changes tax rules or fees. It can't do more than you can do by hand. It runs on FinApt's own server and uses no outside AI service.
+It never files with the FTA, never sends anything to a client, never deletes, and never changes tax rules or fees. It can't do more than you can do by hand.
+
+## Does my question leave our server
+Only if FinApt has switched on Claude, an AI service of the company Anthropic. The line under the box where you type says so. Then a question the assistant can't read by itself is sent there, with text or headings from this guide. Long numbers and email addresses are taken out first. No client files, tasks or amounts from the app are sent. Please don't type ID, passport or bank numbers.

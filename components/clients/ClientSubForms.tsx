@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useCallback, useEffect, useRef, useState } from "react";
 import { addCommunicationAction, addContactAction, type SimpleState } from "@/app/(app)/clients/actions";
 import { uploadDocument } from "@/components/documents/upload";
 import { Button } from "@/components/ui/basics";
@@ -69,14 +69,28 @@ export function DocumentUploadForm({
   }
 
   // the file's name often says what it is: fill in the type (and the checklist line); staff can change both
-  const onFile = (name: string) => {
-    const form = formRef.current;
-    const type = form?.elements.namedItem("doc_type");
-    const line = form?.elements.namedItem("checklist_id");
-    const guess = guessDocType(name);
-    if (guess && type instanceof HTMLSelectElement) type.value = guess;
-    if (line instanceof HTMLSelectElement && line.value === "" && (guess === null || guess === "Other")) line.value = guessChecklistItem(name, checklist ?? [])?.id ?? "";
-  };
+  const onFile = useCallback(
+    (name: string) => {
+      const form = formRef.current;
+      const type = form?.elements.namedItem("doc_type");
+      const line = form?.elements.namedItem("checklist_id");
+      const guess = guessDocType(name);
+      if (guess && type instanceof HTMLSelectElement) type.value = guess;
+      if (line instanceof HTMLSelectElement && line.value === "" && (guess === null || guess === "Other")) line.value = guessChecklistItem(name, checklist ?? [])?.id ?? "";
+    },
+    [checklist],
+  );
+
+  // a file picked while the page was still loading: nobody was listening yet, so look once now.
+  // Otherwise a passport would stay "Trade License" and tick the wrong checklist item.
+  const looked = useRef(false);
+  useEffect(() => {
+    if (looked.current) return;
+    looked.current = true;
+    const input = formRef.current?.elements.namedItem("file");
+    const name = input instanceof HTMLInputElement ? input.files?.[0]?.name : undefined;
+    if (name) onFile(name);
+  }, [onFile]);
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-2" noValidate>

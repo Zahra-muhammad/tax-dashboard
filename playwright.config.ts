@@ -38,5 +38,7 @@ export default defineConfig({
     url: `http://localhost:${PORT}/login`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
+    // the browser tests never ask Claude: no cost, nothing sent, the same answers every time
+    env: { ASSISTANT_API_KEY: "" },
   },
 });

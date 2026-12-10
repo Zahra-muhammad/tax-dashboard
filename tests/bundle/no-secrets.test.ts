@@ -49,7 +49,7 @@ describe("built browser files (.next/static) hold no secrets", () => {
   const contents = files.map((f) => ({ file: path.relative(ROOT, f), text: readFileSync(f, "utf8") }));
 
   it("doesn't contain the real server secrets", () => {
-    const secrets = ["SUPABASE_SERVICE_ROLE_KEY", "JOBS_DB_URL", "SUPABASE_DB_URL", "RESEND_API_KEY", "CRON_SECRET"]
+    const secrets = ["SUPABASE_SERVICE_ROLE_KEY", "JOBS_DB_URL", "SUPABASE_DB_URL", "RESEND_API_KEY", "CRON_SECRET", "ASSISTANT_API_KEY"]
       .map((name) => ({ name, value: process.env[name] ?? "" }))
       .filter((s) => s.value.length >= 16 && !/your-|YOUR-/.test(s.value));
     for (const s of secrets) {
@@ -64,6 +64,7 @@ describe("built browser files (.next/static) hold no secrets", () => {
         expect(jwtRole(m[0]), `${file} holds a service_role key`).not.toBe("service_role");
       }
       expect(text, `${file} holds a Supabase secret key`).not.toMatch(/sb_secret_[A-Za-z0-9_-]{8,}/);
+      expect(text, `${file} holds a Claude API key`).not.toMatch(/sk-ant-[A-Za-z0-9_-]{8,}/);
       expect(text, `${file} holds a database connection string`).not.toMatch(/postgres(?:ql)?:\/\/[^\s"'`]*:[^\s"'`@]+@/);
     }
   });

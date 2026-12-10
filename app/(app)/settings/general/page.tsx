@@ -4,6 +4,7 @@ import { SettingForm } from "@/components/settings/forms";
 import { Card, CardHeader, NoAccess } from "@/components/ui/basics";
 import { userFor } from "@/lib/auth/session";
 import { SETTING_KINDS, settingInputValue } from "@/lib/settings-schema";
+import { usesOutsideAi } from "@/lib/data/assistant";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -28,6 +29,10 @@ const CATEGORY_LABELS: Record<string, string> = {
   assistant: "Assistant",
 };
 
+/** The saved text can't know whether FinApt switched Claude on (ASSISTANT_API_KEY), so this says it as it is. */
+const assistantText = () =>
+  `The help panel on every page. Off = nobody sees it. ${usesOutsideAi() ? "It uses Claude, an outside AI service, to understand questions: the question and text from the guide are sent there, never client files." : "No outside AI service is used."}`;
+
 export default async function GeneralSettingsPage() {
   const { allowed } = await userFor("settings-admin");
   if (!allowed) return <NoAccess area="General settings" who="the Admin" />;
@@ -50,7 +55,7 @@ export default async function GeneralSettingsPage() {
                 <li key={r.key} className="grid gap-2 px-5 py-4 md:grid-cols-[1fr_auto] md:items-start">
                   <div>
                     <p className="font-medium">{r.label}</p>
-                    {r.description ? <p className="text-[13px] text-muted">{r.description}</p> : null}
+                    {r.description ? <p className="text-[13px] text-muted">{r.key === "assistant_enabled" ? assistantText() : r.description}</p> : null}
                     {r.value === null ? <p className="mt-1 text-[12px] text-amber-fg">Not set yet</p> : null}
                   </div>
                   <SettingForm settingKey={r.key} kind={SETTING_KINDS[r.key] ?? "text"} initial={settingInputValue(r.key, r.value)} />

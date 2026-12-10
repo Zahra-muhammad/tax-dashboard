@@ -30,9 +30,11 @@
     "create-admin:check": "tsx scripts/create-admin.ts --dry-run",
     "jobs:run": "tsx scripts/run-jobs.ts",
     "assistant:index": "tsx scripts/assistant-index.ts",
+    "assistant:check": "tsx scripts/assistant-check.ts",
     "legal:check": "tsx scripts/legal-check.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.19.0",
     "@date-fns/tz": "^1.5.0",
     "@gsap/react": "^2.1.2",
     "@react-pdf/renderer": "^4.9.0",

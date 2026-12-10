@@ -43,12 +43,17 @@ export interface BrainData {
   open(link: string | null): string | null;
 }
 
-/** Layer 2: a small model on our own server. Left out when it is off or can't be reached. */
-export interface LocalModel {
+/**
+ * Layer 2: an AI model, on our own computer (model.ts) or through an API (claude.ts). Left out
+ * when none is set up or it can't be reached.
+ */
+export interface AiModel {
   /** one of our commands, or null when it isn't sure */
   toCommand(text: string, today: IsoDate): Promise<Command | null>;
   /** an answer made only from these parts of the guide, or null */
   answer(question: string, docs: readonly Doc[]): Promise<string | null>;
+  /** which parts answer a question whose words are in none of them; empty = none. Only Claude can. */
+  find?(question: string, docs: readonly Doc[]): Promise<Doc[]>;
 }
 
 interface Result {
@@ -500,7 +505,7 @@ class Brain {
     });
   }
 
-  private async howTo(question: string | null, ai: LocalModel | null): Promise<{ r: Result; model: boolean }> {
+  private async howTo(question: string | null, ai: AiModel | null): Promise<{ r: Result; model: boolean }> {
     const guides = await this.d.guides();
     if (!question) {
       const steps = guideFor(this.d.path, guides)?.docs.filter((d) => /^how\b/i.test(d.heading)).slice(0, 8) ?? [];
@@ -516,11 +521,13 @@ class Brain {
     const exact = guides.flatMap((g) => g.docs).find((d) => words(d.heading).join(" ") === words(question).join(" "));
     if (exact) return { r: this.fromDocs([exact], null), model: false };
     const { docs, similar } = await this.d.knowledge(question);
-    const found = pickAnswer(search(question, docs, similar));
+    let found = pickAnswer(search(question, docs, similar));
+    const pointed = found.length === 0 && ai?.find ? await ai.find(question, docs) : [];
+    if (pointed.length) found = pointed;
     if (found.length === 0) return { r: say(UNKNOWN_ANSWER, "no_answer", { options: [{ label: "Help with this page", send: "Help with this page" }] }), model: false };
     // tax rules and services are always shown word for word; only the guide may be reworded
     const written = ai && found[0]?.source === "guide" ? await ai.answer(question, found) : null;
-    return { r: this.fromDocs(found, written), model: written !== null };
+    return { r: this.fromDocs(found, written), model: written !== null || pointed.length > 0 };
   }
 
   private fromDocs(docs: readonly Doc[], written: string | null, before = "", outcome: Outcome = "answered"): Result {
@@ -544,7 +551,7 @@ class Brain {
   // -------------------------------------------------------------------- the conversation
 
   /** A new request. */
-  async run(c: Command, ai: LocalModel | null): Promise<{ r: Result; model: boolean }> {
+  async run(c: Command, ai: AiModel | null): Promise<{ r: Result; model: boolean }> {
     if (c.intent === "how_to") return this.howTo(c.question, ai);
     return { r: withText(await this.dispatch(c), badDate(c.badDate)), model: false };
   }
@@ -698,7 +705,7 @@ function answers(prev: Draft, cmd: Command | null, text: string): boolean {
   return prev.asking === "what" && (cmd.intent === "overdue" || cmd.intent === "due_week") && !/^(?:what|show|which|list)\b/i.test(text.trim());
 }
 
-export async function think(text: string, previous: Draft | null, data: BrainData, ai: LocalModel | null = null): Promise<Thought> {
+export async function think(text: string, previous: Draft | null, data: BrainData, ai: AiModel | null = null): Promise<Thought> {
   const { today } = await data.ctx();
   const brain = new Brain(data, today);
   const cmd = parseCommand(text, today);
@@ -711,7 +718,7 @@ export async function think(text: string, previous: Draft | null, data: BrainDat
     const { r, model } = await brain.run(cmd, ai);
     return { ...r, understood: { ...cmd }, engine: model ? "model" : "commands" };
   }
-  // our own patterns don't fit: the local model may put it into one of our commands
+  // our own patterns don't fit: the AI model may put it into one of our commands
   const fromModel = ai ? await ai.toCommand(text, today) : null;
   if (fromModel) {
     const { r } = await brain.run(fromModel, ai);

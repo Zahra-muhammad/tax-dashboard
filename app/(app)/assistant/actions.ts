@@ -9,7 +9,7 @@ import { assignTasksAction } from "@/app/(app)/team/actions";
 import { think } from "@/lib/assistant/brain";
 import { actionSchema, draftSchema, OUTCOMES, replySchema, type AssistantAction, type ChatTurn } from "@/lib/assistant/types";
 import { getCurrentUser, type CurrentUser } from "@/lib/auth/session";
-import { assistantData, assistantEnabled, assistantModel, warmUpAssistant } from "@/lib/data/assistant";
+import { assistantData, assistantEnabled, assistantModel, usesOutsideAi, warmUpAssistant } from "@/lib/data/assistant";
 import { rowsOf } from "@/lib/data/must";
 import { friendlyError, logError } from "@/lib/log-error";
 import { emailNotificationsSoon } from "@/lib/notifications/deliver";
@@ -66,12 +66,12 @@ async function myTurns(supabase: SupabaseClient, userId: string, limit: number):
   return z.array(turnRow).parse(rowsOf(res)).reverse();
 }
 
-export async function loadChatAction(): Promise<{ turns: ChatTurn[] } | { error: string }> {
+export async function loadChatAction(): Promise<{ turns: ChatTurn[]; outsideAi: boolean } | { error: string }> {
   const { user, supabase, on } = await start();
   if (!on) return { error: OFF };
   after(warmUpAssistant);
   try {
-    return { turns: (await myTurns(supabase, user.id, CHAT_LENGTH)).map(toTurn) };
+    return { turns: (await myTurns(supabase, user.id, CHAT_LENGTH)).map(toTurn), outsideAi: usesOutsideAi() };
   } catch (error) {
     logError(error, { where: "assistant: load chat" });
     return { error: "Your chat couldn't be loaded. Please try again." };

@@ -50,3 +50,18 @@ test("uploading the trade licence ticks it on the checklist; a colleague sees th
   await expect(page.getByText("Task created.")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("checkbox", { name: "Valid Trade License" })).toBeChecked();
 });
+
+test("a file picked while the page is still loading gets its type too, not the first one in the list", async ({ page }) => {
+  test.setTimeout(120_000);
+  const client = await createTestClient("Slow Page LLC");
+  await logIn(page, "staff1");
+  // the page shows at once, its scripts arrive 3 seconds later (a slow connection)
+  await page.route("**/_next/static/**/*.js*", async (route) => {
+    await new Promise((done) => setTimeout(done, 3000));
+    await route.continue();
+  });
+  await page.goto(`/clients/${client.id}?tab=documents`, { waitUntil: "commit" });
+  await page.getByLabel("File").setInputFiles({ name: "Passport of owner.pdf", mimeType: "application/pdf", buffer: TINY_PDF });
+  await expect(page.getByLabel("Document type")).toHaveValue("Trade License"); // nobody is listening yet
+  await expect(page.getByLabel("Document type")).toHaveValue("Passport", { timeout: 30_000 });
+});

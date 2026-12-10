@@ -91,7 +91,7 @@ export default async function AssistantLogPage({ searchParams }: PageProps<"/set
                   <span className="font-medium">{names.get(t.user_id) ?? "Former staff member"}</span>
                   <span className="text-muted">
                     · {fmtDateTime(t.created_at)} (Dubai){t.page ? ` · on ${t.page}` : ""}
-                    {t.engine === "model" ? " · with the local model" : ""}
+                    {t.engine === "model" ? " · with the AI model" : ""}
                   </span>
                 </div>
                 <p className="font-medium break-words">“{t.question}”</p>

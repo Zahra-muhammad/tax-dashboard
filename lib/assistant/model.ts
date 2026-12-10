@@ -1,5 +1,6 @@
 /**
- * Layer 2: a small open-source model on OUR OWN server (Ollama). It has two jobs only:
+ * Layer 2, on our own computer: a small open-source model (Ollama). claude.ts is the other one,
+ * through an API. It has two jobs only:
  *   1. put a free sentence into one of our own commands;
  *   2. answer "how do I…" from parts of our own guide.
  * It never changes anything, never sees a Confirm button, and nothing it says is trusted:
@@ -10,7 +11,7 @@
 import { z } from "zod";
 import { logError } from "../log-error";
 import type { IsoDate } from "../tax-rules/dates";
-import type { LocalModel } from "./brain";
+import type { AiModel } from "./brain";
 import type { Doc } from "./knowledge";
 import { sameWord, words } from "./match";
 import { ME, takeExtras, type Command } from "./parse";
@@ -127,7 +128,7 @@ async function ask<T>(config: ModelConfig, what: string, system: string, user: s
 
 // ------------------------------------------------------------------ job 1: which command
 
-const commandSchema = z.object({
+export const commandSchema = z.object({
   intent: z.enum(["assign", "remind", "create_task", "overdue", "due_this_week", "show_client", "find_task", "workload", "my_tasks", "notifications", "how_to", "unclear"]),
   person: z.string().nullable(),
   client: z.string().nullable(),
@@ -135,7 +136,7 @@ const commandSchema = z.object({
   work: z.string().nullable(),
 });
 
-const COMMAND_PROMPT = `You sort one sentence from an office worker at a tax firm into one command. Answer in JSON only.
+export const COMMAND_PROMPT = `You sort one sentence from an office worker at a tax firm into one command. Answer in JSON only.
 intent:
 - assign: give existing work to a person ("work" = which work, "person" = who gets it)
 - remind: remind a colleague about a task ("person", "work")
@@ -196,9 +197,12 @@ export function commandFrom(answer: z.infer<typeof commandSchema>, text: string,
 
 // ------------------------------------------------------------------ job 2: an answer from the guide
 
-const answerSchema = z.object({ found: z.boolean(), answer: z.string() });
+export const answerSchema = z.object({ found: z.boolean(), answer: z.string() });
 
-const ANSWER_PROMPT = `You help staff use their office app. Use ONLY the guide text given. Write simple English, short sentences, numbered steps if there are steps. Keep the names of buttons and pages exactly as in the guide. If the guide text does not answer the question, set found to false. Never add tax rules, numbers, dates or deadlines. Answer in JSON only.`;
+export const ANSWER_PROMPT = `You help staff use their office app. Use ONLY the guide text given. Write simple English, short sentences, numbered steps if there are steps. Keep the names of buttons and pages exactly as in the guide. If the guide text does not answer the question, set found to false. Never add tax rules, numbers, dates or deadlines. Answer in JSON only.`;
+
+/** The parts of the guide an answer may be made from, as the model gets them. */
+export const guideText = (docs: readonly Doc[]): string => docs.map((d) => `## ${d.title}: ${d.heading}\n${d.body}`).join("\n\n");
 
 const figures = (s: string) => new Set([...s.matchAll(/\d+(?:[.,]\d+)*/g)].map((m) => m[0]).filter((n) => n.length > 1));
 const quoted = (s: string) => [...s.matchAll(/[“"]([^”"]{2,60})[”"]/g)].map((m) => (m[1] ?? "").toLowerCase());
@@ -210,15 +214,14 @@ export function trusted(answer: string, docs: readonly Doc[]): boolean {
   return answer.trim().length > 0 && answer.length <= 1500 && [...figures(answer)].every((n) => known.has(n)) && quoted(answer).every((q) => source.toLowerCase().includes(q));
 }
 
-export function localModel(config: ModelConfig, f: Fetch = fetch): LocalModel {
+export function localModel(config: ModelConfig, f: Fetch = fetch): AiModel {
   return {
     async toCommand(text, today) {
       const a = await ask(config, "command", COMMAND_PROMPT, text, commandSchema, f);
       return a ? commandFrom(a, text, today) : null;
     },
     async answer(question, docs) {
-      const guide = docs.map((d) => `## ${d.title}: ${d.heading}\n${d.body}`).join("\n\n");
-      const a = await ask(config, "answer", ANSWER_PROMPT, `Guide text:\n${guide}\n\nQuestion: ${question}`, answerSchema, f);
+      const a = await ask(config, "answer", ANSWER_PROMPT, `Guide text:\n${guideText(docs)}\n\nQuestion: ${question}`, answerSchema, f);
       return a?.found && trusted(a.answer, docs) ? a.answer.trim() : null;
     },
   };
