@@ -49,7 +49,8 @@ test("a wrong password shows a plain message", async ({ page }) => {
 test("Admin sees everything, including Settings and the Outbox", async ({ page }) => {
   const user = await logIn(page, "admin");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(user.fullName.split(" ")[0] ?? "");
-  await expect(page.getByTestId("demo-banner")).toBeVisible();
+  // no DEMO DATA strip (user, 10 Dec 2026): demo data is removed from the terminal (npm run seed:reset)
+  await expect(page.getByTestId("demo-banner")).toHaveCount(0);
   const labels = await sidebarLabels(page);
   for (const item of ["Dashboard", "My Work", "Calendar", "Clients", "Proposals", "Payments", "Team", "Settings", "Outbox"]) {
     expect(labels).toContain(item);

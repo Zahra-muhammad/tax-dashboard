@@ -16,14 +16,13 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   if (user.must_change_password) redirect("/reset-password?first=1");
 
   const supabase = await createClient();
-  const [openTasks, demo, counts] = await Promise.all([
+  const [openTasks, counts] = await Promise.all([
     supabase
       .from("tasks")
       .select("id", { count: "exact", head: true })
       .eq("assignee_id", user.id)
       .in("status", [...OPEN_TASK_STATUSES])
       .is("archived_at", null),
-    supabase.from("settings").select("value").eq("key", "demo_loaded").maybeSingle(),
     supabase.rpc("sidebar_counts"),
   ]);
 
@@ -33,7 +32,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     counts: parseNavCounts(counts.data),
   });
   return (
-    <AppShell nav={nav} role={user.role} userName={user.full_name} roleLabel={ROLE_LABELS[user.role]} demo={demo.data?.value === true}>
+    <AppShell nav={nav} role={user.role} userName={user.full_name} roleLabel={ROLE_LABELS[user.role]}>
       {children}
     </AppShell>
   );

@@ -1,25 +1,18 @@
 import { z } from "zod";
 
 /**
- * Strong passwords for staff accounts: at least 12 characters with a lowercase
- * letter, an uppercase letter, a number and a symbol, and not built from the
- * person's own email name. (Also set the same minimums in the Supabase
- * dashboard: Authentication > Policies / Password requirements.)
+ * Staff passwords: any password of at least 8 characters. No capital letters, numbers or
+ * symbols are required (user, 10 Dec 2026: the rules took staff too long at first login).
+ * Supabase must not ask for more: in the Supabase dashboard, Authentication > Providers >
+ * Email, keep "Minimum password length" at 8 or less and "Password requirements" at
+ * "No required characters", or Supabase refuses passwords this app accepts.
  */
-export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MIN_LENGTH = 8;
 
-export function passwordProblems(password: string, email?: string): string[] {
+export function passwordProblems(password: string): string[] {
   const problems: string[] = [];
   if (password.length < PASSWORD_MIN_LENGTH) problems.push(`Use at least ${PASSWORD_MIN_LENGTH} characters.`);
   if (password.length > 128) problems.push("Use at most 128 characters.");
-  if (!/[a-z]/.test(password)) problems.push("Add a lowercase letter.");
-  if (!/[A-Z]/.test(password)) problems.push("Add an uppercase letter.");
-  if (!/[0-9]/.test(password)) problems.push("Add a number.");
-  if (!/[^A-Za-z0-9]/.test(password)) problems.push("Add a symbol, such as ! or #.");
-  const name = email?.split("@")[0]?.toLowerCase();
-  if (name && name.length >= 4 && password.toLowerCase().includes(name)) {
-    problems.push("Don't use your email name in your password.");
-  }
   return problems;
 }
 
@@ -30,7 +23,7 @@ export const newPasswordSchema = z
     confirm: z.string(),
   })
   .superRefine((value, ctx) => {
-    for (const message of passwordProblems(value.password, value.email)) {
+    for (const message of passwordProblems(value.password)) {
       ctx.addIssue({ code: "custom", path: ["password"], message });
     }
     if (value.password !== value.confirm) {

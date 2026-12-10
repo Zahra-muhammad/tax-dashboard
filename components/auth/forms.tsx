@@ -50,7 +50,7 @@ export function NewPasswordForm() {
       <Field
         label="New password"
         htmlFor="password"
-        hint={`At least ${PASSWORD_MIN_LENGTH} characters, with upper and lowercase letters, a number and a symbol.`}
+        hint={`At least ${PASSWORD_MIN_LENGTH} characters. Any letters, numbers or symbols you like.`}
         error={state.fieldErrors?.password}
       >
         <Input id="password" name="password" type="password" autoComplete="new-password" required autoFocus />

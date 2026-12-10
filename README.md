@@ -24,7 +24,7 @@ You need Node.js 20.9 or newer.
 
 1. **Create a project** at supabase.com. Save the database password somewhere safe.
 2. **Turn off public sign-up.** Go to Authentication → Sign In / Providers → Email and switch off **Allow new users to sign up**. Only an Admin creates staff accounts.
-3. **Set the password rules.** Go to Authentication → Policies (or Password security) and set the minimum length to **12**, with lowercase, uppercase, digits and symbols required.
+3. **Set the password rules.** Go to Authentication → Providers → Email (or Policies / Password security) and set the minimum length to **8**, with **no required characters**. The app asks only for 8 characters (the user's choice, 10 Dec 2026); if Supabase asks for more, it refuses passwords the app accepts and staff can't finish their first login.
 4. **Switch on two-step login.** Go to Authentication → Multi-Factor and enable **TOTP (authenticator app)**.
 5. **Set the app's address.** Go to Authentication → URL Configuration.
    - Site URL: your app's address, e.g. `http://localhost:3000`.
@@ -112,7 +112,7 @@ Keep tests and demos away from real clients with **two separate Supabase project
 
 ## 2. Demo data
 
-`npm run seed` creates 5 logins, 40 fake clients, tasks across every tracker and stage, 8 proposals, invoices in every status, payments and 2 e-invoicing engagements. A yellow **DEMO DATA** banner shows while it is loaded. `npm run seed:reset` removes the demo rows and logins, the browser tests' `[TEST]` data (with everything attached to it, and its uploaded files), and nothing else. If any real record points at them (for example a real client owned by a demo login), it removes nothing and lists those records: give them to a real staff member, then run it again. `npm run seed:reset:check` shows what it would remove, without changing anything.
+`npm run seed` creates 5 logins, 40 fake clients, tasks across every tracker and stage, 8 proposals, invoices in every status, payments and 2 e-invoicing engagements. The app shows no banner for it (by choice): remove it from the terminal when you're done. `npm run seed:reset` removes the demo rows and logins, the browser tests' `[TEST]` data (with everything attached to it, and its uploaded files), and nothing else. If any real record points at them (for example a real client owned by a demo login), it removes nothing and lists those records: give them to a real staff member, then run it again. `npm run seed:reset:check` shows what it would remove, without changing anything.
 
 | Role | Email | Password |
 |---|---|---|

@@ -242,6 +242,8 @@ What the 2026-11-26 revision changed:
 - **Demo:**
   - **Logins:** `*.demo.finapt.test`, password `FinApt-Demo-2026!` or `DEMO_PASSWORD`.
   - **Demo settings:** the seed sets the min fee to AED 1,000, invoice terms to 30 days and proposal validity to 30 days. `seed:reset` clears them.
+  - **No DEMO DATA banner (user, 10 Dec 2026: "remove this, when I want to reset everything I'll just type in the terminal").** A change to the brief (section "DEMO DATA banner"). The `demo_loaded` setting is still set by `seed` and cleared by `seed:reset`, but nothing shows it, and the layout no longer reads it. Don't bring the banner back unless asked. The preview-mode strip is separate and stays.
+- **Passwords: at least 8 characters, nothing else (user, 10 Dec 2026: "let them keep whatever they want, no ! or capital letters needed").** A change to the brief's "require strong passwords" (section 9). `lib/auth/password-policy.ts` (first login, forgot password, Settings → Users, create-admin, seed). The first-login password change itself stays (the Admin knows the temporary one). Supabase's own setting must be 8 / no required characters (README step 3); not checked on the user's project (not in the public settings).
 
 ## Open questions for the user / tax team (raise at the right phase)
 

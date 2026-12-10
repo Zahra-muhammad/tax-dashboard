@@ -24,7 +24,7 @@ export default async function PreviewLayout({ children }: { children: ReactNode 
   }));
   const nav = buildNav(viewer.role, { emailLive: emailLive(), myOpenTasks: openTasks, counts: parseNavCounts(counts) });
   return (
-    <AppShell nav={nav} role={viewer.role} userName={viewer.full_name} roleLabel={ROLE_LABELS[viewer.role]} demo={false} preview={<PreviewBar current={viewer.key} />}>
+    <AppShell nav={nav} role={viewer.role} userName={viewer.full_name} roleLabel={ROLE_LABELS[viewer.role]} preview={<PreviewBar current={viewer.key} />}>
       {children}
     </AppShell>
   );

@@ -55,7 +55,7 @@ export async function createUserAction(_prev: ActionState, formData: FormData): 
   await requireArea("settings-admin");
   const parsed = newUserSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
-  const problems = passwordProblems(parsed.data.password, parsed.data.email);
+  const problems = passwordProblems(parsed.data.password);
   if (problems.length > 0) return { fieldErrors: { password: problems } };
 
   const admin = await adminClientForRoles(["admin"]); // checks again that the caller is an Admin

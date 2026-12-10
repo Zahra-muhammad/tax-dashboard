@@ -18,8 +18,7 @@ interface Props {
   role: Role;
   userName: string;
   roleLabel: string;
-  demo: boolean;
-  /** Preview mode: this bar replaces the demo banner, and "Log out" becomes a link to /setup. */
+  /** Preview mode: a strip at the top, and "Log out" becomes a link to /setup. */
   preview?: ReactNode;
   children: ReactNode;
 }
@@ -67,9 +66,9 @@ const IDLE = "text-frame-text hover:bg-frame-2 hover:text-frame-ink";
  * Services (Corporate Tax, VAT, Transfer Pricing, E-invoicing, Pillar Two "On hold"),
  * then Proposals, Payments, Team, Settings, Outbox.
  */
-export function AppShell({ nav, role, userName, roleLabel, demo, preview, children }: Props) {
-  // the demo or preview strip is 30px tall; the menu and the panel sit below it
-  const banner = demo || Boolean(preview);
+export function AppShell({ nav, role, userName, roleLabel, preview, children }: Props) {
+  // the preview strip is 30px tall; the menu and the panel sit below it
+  const banner = Boolean(preview);
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   // Services is open on a service page, folded elsewhere, until someone clicks it
@@ -253,12 +252,7 @@ export function AppShell({ nav, role, userName, roleLabel, demo, preview, childr
       <Suspense fallback={null}>
         <NavProgress />
       </Suspense>
-      {preview ??
-        (demo ? (
-          <div className="sticky top-0 z-40 bg-amber-bg px-4 py-1.5 text-center text-[12px] leading-[18px] font-medium text-amber-fg" data-testid="demo-banner">
-            DEMO DATA: every client, task and invoice here is fake. Remove it with <code>npm run seed:reset</code>.
-          </div>
-        ) : null)}
+      {preview}
 
       <div className="lg:flex">
         {/* laptop: the menu, on the dark frame */}

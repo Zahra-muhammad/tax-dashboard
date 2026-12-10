@@ -57,7 +57,7 @@ async function answers(): Promise<AdminInput> {
   try {
     const email = await prompt.ask("Email: ");
     const fullName = await prompt.ask("Full name: ");
-    process.stdout.write("Password: at least 12 characters, with upper and lower case letters, a digit and a symbol.\n");
+    process.stdout.write("Password: at least 8 characters.\n");
     process.stdout.write("Nothing shows on screen while you type it. Press Enter when done.\n");
     const password = await prompt.askHidden("Password: ");
     const confirm = await prompt.askHidden("Type it again: ");

@@ -69,7 +69,7 @@ async function main(): Promise<void> {
     if (error) console.warn(`Could not remove some test files: ${error.message}`);
     else uploaded += batch.length;
   }
-  console.log(`Removed ${uploaded} file(s) uploaded by the browser tests. The DEMO DATA banner is off.`);
+  console.log(`Removed ${uploaded} file(s) uploaded by the browser tests. The demo data flag is off.`);
 }
 
 main().catch((error: unknown) => {

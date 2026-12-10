@@ -83,7 +83,7 @@
 
 /* how far down the app's sticky bars reach, for anything else that sticks. Laptops:
    0, because the pages scroll inside the panel, below the bars. Phones: the page
-   scrolls under the top bar (56px) and the demo / preview strip (30px). */
+   scrolls under the top bar (56px) and the preview strip (30px). */
 :root {
   --shell-top: 0px;
 }
@@ -91,7 +91,6 @@
   :root {
     --shell-top: 56px;
   }
-  body:has([data-testid="demo-banner"]),
   body:has([data-testid="preview-banner"]) {
     --shell-top: 86px;
   }

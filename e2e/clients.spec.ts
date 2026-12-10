@@ -30,7 +30,9 @@ test("add a client with Emirates ID, passport, MOA and AOA", async ({ page }) =>
   await expect(page.getByText("784-****-****-71").first()).toBeVisible();
   await expect(page.getByText("1234567")).toHaveCount(0);
   await page.getByRole("link", { name: "Documents", exact: true }).click();
-  for (const doc of ["Emirates ID", "Passport", "MOA", "AOA"]) {
+  // the Documents tab is read from the database: allow a slow connection, like the save above
+  await expect(page.getByRole("link", { name: "Emirates ID", exact: true })).toBeVisible({ timeout: 30_000 });
+  for (const doc of ["Passport", "MOA", "AOA"]) {
     await expect(page.getByRole("link", { name: doc, exact: true })).toBeVisible();
   }
 });

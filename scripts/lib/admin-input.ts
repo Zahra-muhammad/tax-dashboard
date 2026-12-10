@@ -23,7 +23,7 @@ export function adminInputProblems(input: AdminInput): AdminInputProblems {
   const email = input.email.trim();
   if (!emailSchema.safeParse(email).success) out.email = "Enter a valid email address.";
   if (input.fullName.trim().length < 2) out.fullName = "Enter the person's full name.";
-  const problems = passwordProblems(input.password, email);
+  const problems = passwordProblems(input.password);
   if (input.password !== input.confirm) problems.push("The two passwords don't match.");
   if (problems.length > 0) out.password = problems;
   return out;

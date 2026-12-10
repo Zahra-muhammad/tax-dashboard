@@ -123,7 +123,8 @@ export const QUALITY: QualityRule[] = [
     tests: [`${Q} > never a blank screen: every part of the app has an error page, and errors are logged (Sentry when set)`, "tests/unit/log-error.test.ts :: Sentry DSN > is turned into the envelope URL and key", "tests/unit/log-error.test.ts :: friendly error messages > hides technical messages from Postgres"],
   },
   { rule: "Security: rate-limit login", code: ["lib/auth/login-limit.ts", "lib/auth/rate-limit.ts", "app/login/actions.ts"], tests: [security("login rate limit > blocks an email address after 5 failed logins in the window (the setting), not before"), security("login rate limit > blocks a network address that fails 4 times as often (someone trying many accounts)")] },
-  { rule: "Security: require strong passwords", code: ["lib/auth/password-policy.ts"], tests: ["lib/auth/password-policy.test.ts :: password policy > lists everything missing from a weak password", "tests/unit/create-admin.test.ts :: npm run create-admin: checking the answers > refuses a weak password (the same policy as the login screen)"] },
+  // the brief says "require strong passwords"; the user chose (10 Dec 2026) at least 8 characters, no character rules
+  { rule: "Security: passwords of at least 8 characters (no character rules, the user's choice)", code: ["lib/auth/password-policy.ts"], tests: ["lib/auth/password-policy.test.ts :: password policy > refuses a password shorter than 8 characters", "tests/unit/create-admin.test.ts :: npm run create-admin: checking the answers > refuses a weak password (the same policy as the login screen)"] },
   {
     rule: "Security: log staff out after 8 hours idle",
     code: ["lib/auth/idle.ts", "lib/supabase/proxy.ts"],
