@@ -28,6 +28,8 @@
     "project:mark-live": "tsx scripts/project-mark.ts live",
     "create-admin": "tsx scripts/create-admin.ts",
     "create-admin:check": "tsx scripts/create-admin.ts --dry-run",
+    "backup": "tsx scripts/backup.ts",
+    "backup:restore": "tsx scripts/backup-restore.ts",
     "jobs:run": "tsx scripts/run-jobs.ts",
     "assistant:index": "tsx scripts/assistant-index.ts",
     "assistant:check": "tsx scripts/assistant-check.ts",

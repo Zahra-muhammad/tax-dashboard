@@ -6,6 +6,8 @@ import { z } from "zod";
 import { buildClientPlan, planOptions } from "@/lib/clients/plan";
 import { clientFormSchema, contactsFrom, contactSchema, formObject, toClientRecord, type ClientForm } from "@/lib/clients/schema";
 import { getCurrentUser } from "@/lib/auth/session";
+import { DOCUMENT_BUCKET } from "@/lib/documents";
+import { adminClientForRoles } from "@/lib/supabase/admin";
 import { loadPlanContext } from "@/lib/data/client-plan";
 import { friendlyError, logError } from "@/lib/log-error";
 import { emailNotificationsSoon } from "@/lib/notifications/deliver";
@@ -220,4 +222,32 @@ export async function archiveRowAction(formData: FormData): Promise<void> {
   if (error) throw new Error(friendlyError(error));
   revalidatePath(`/clients/${clientId}`);
   if (table === "clients") redirect("/clients?archived=1");
+}
+
+/**
+ * Deletes clients for good: the Admin only, and only clients without tax records (the database
+ * decides, in delete_clients). Then their stored files are removed: nobody else can remove files.
+ */
+export async function deleteClientsAction(ids: string[]): Promise<{ error?: string; deleted?: number }> {
+  const user = await getCurrentUser();
+  if (user.role !== "admin") return { error: "Only an Admin can delete clients." };
+  const parsed = z.array(z.uuid()).min(1).max(500).safeParse(ids);
+  if (!parsed.success) return { error: "Tick the clients to delete first." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("delete_clients", { p_client_ids: parsed.data });
+  if (error) {
+    logError(error, { where: "delete clients", count: parsed.data.length });
+    return { error: friendlyError(error) };
+  }
+  const files = z.array(z.string()).parse(data ?? []);
+  if (files.length > 0) {
+    const admin = await adminClientForRoles(["admin"]);
+    for (let i = 0; i < files.length; i += 100) {
+      const { error: removeError } = await admin.storage.from(DOCUMENT_BUCKET).remove(files.slice(i, i + 100));
+      // the clients are gone already; a file left behind can't be opened from the app
+      if (removeError) logError(removeError, { where: "delete clients: stored files", files: Math.min(100, files.length - i) });
+    }
+  }
+  revalidatePath("/clients");
+  return { deleted: parsed.data.length };
 }

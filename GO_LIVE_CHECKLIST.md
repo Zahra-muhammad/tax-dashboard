@@ -119,7 +119,7 @@ Still to ask the tax team:
 
 ### 2.2 Paid plans and accounts
 
-- [ ] **Supabase Pro** for the live project, plus the **point-in-time recovery (PITR)** add-on for backups.
+- [ ] **Supabase Pro** for the live project, plus the **point-in-time recovery (PITR)** add-on for backups. Until there is money for it, the free way is `npm run backup` every working day (README "Backups and restore").
 - [ ] **Vercel Pro** (optional, recommended for a business): the free Hobby plan is for personal use. Emails go out straight away on either plan; Pro adds the optional 15-minute backup run.
 - [ ] **Resend** (email sending) with FinApt's sending domain verified.
 - [ ] Optional: **Sentry** for error alerts.
@@ -199,5 +199,5 @@ Still to ask the tax team:
 - [ ] Settings → General: FinApt's address and TRN, payment terms, validity, sender name and reply-to are set.
 - [ ] Settings → Tax rules: every rule confirmed by the Head of department, and no "check reference" or "source missing" left.
 - [ ] This year's and next year's public holidays are loaded.
-- [ ] Backups (PITR) are on, and a practice restore has been done.
+- [ ] Backups: PITR is on, or `npm run backup` is done every working day with a second copy off the computer. A practice restore has been done.
 - [ ] `EMAIL_LIVE` is set as intended, and a test email has arrived.

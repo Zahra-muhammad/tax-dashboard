@@ -6,17 +6,18 @@
  */
 import { LEGAL_FORMS, TAX_TREATMENTS, CLIENT_TYPES, CLIENT_STATUSES, normaliseTrn, TRN_RE } from "../clients/schema";
 import { parseAedToFils } from "../money";
-import { daysInMonth } from "../tax-rules/dates";
+import { daysInMonth, formatDate } from "../tax-rules/dates";
 import { parseLooseDate } from "./dates";
 import type { Cell, SheetData } from "./types";
 import { mergeWork, parseVatPeriod, splitServices, suggestOwner, suggestService, suggestWorkState, WORK_STATES, type ImportWork, type WorkState } from "./work";
 
 export const IMPORT_FIELDS = {
-  skip: "Don't import",
-  legal_name: "Client name",
+  skip: "Leave out",
+  extra: "Keep in the client's notes",
+  legal_name: "Company name (the client)",
   trade_name: "Trade name",
-  legal_form: "Client type (person)",
-  client_type: "Licence type",
+  legal_form: "Legal form (company, person, branch)",
+  client_type: "Licence type (mainland, free zone)",
   tax_treatment: "Tax treatment",
   status: "Client status",
   ct_trn: "Corporate Tax TRN",
@@ -27,7 +28,7 @@ export const IMPORT_FIELDS = {
   revenue_aed: "Revenue (AED)",
   taxable_sales_aed: "Taxable sales (AED)",
   address: "Address",
-  contact_name: "Contact name",
+  contact_name: "Contact person",
   contact_email: "Contact email",
   contact_phone: "Contact phone",
   vat_period: "VAT period (e.g. Quarterly, Feb)",
@@ -64,14 +65,18 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 /** Best guess of the field for a column header. Staff can change every guess. */
 export function suggestField(header: string): ImportField {
   const h = norm(header);
-  if (/\b(client|clinet|company|customer)\b.*\bname\b|^name$/.test(h)) return "legal_name";
+  if (/email/.test(h)) return "contact_email";
+  if (/phone|mobile/.test(h)) return "contact_phone";
+  if (/\bcontact\b|^(contact )?person( name)?$/.test(h)) return "contact_name";
+  if (/\b(client|clinet|company|customer)\b.*\bname\b|^name$|^(company|business|entity|legal name|client|clinet|customer)$/.test(h)) return "legal_name";
   if (/trade name/.test(h)) return "trade_name";
   // an invoice's or a payment's own status is never the work's status
   if (/\binvoice\b|\bpayment\b/.test(h)) return "skip";
   if (/client status/.test(h)) return "status";
   if (/follow up/.test(h)) return "notes";
-  if (/account (owner|manager)|^owner$|assigned to|responsible/.test(h)) return "owner";
-  if (/\bvat\b.*\bperiod\b/.test(h)) return "vat_period";
+  if (/(account|staff|client) (owner|manager)|^owner$|assigned to|responsible|handled by|^staff( member)?$/.test(h)) return "owner";
+  // "VAT Period: Quarterly" and "VAT Stagger: Feb/May/Aug/Nov" are read together
+  if (/\bvat\b.*\bperiod\b|\bstagger\b/.test(h)) return "vat_period";
   if (/^services?\b|\bservices? (code|type)/.test(h)) return "services";
   if (/incorporation|cessation|deadline counts from|event date/.test(h)) return "event_date";
   if (/\bdue date\b|legal deadline|last date to apply/.test(h)) return "work_deadline";
@@ -87,11 +92,49 @@ export function suggestField(header: string): ImportField {
   if (/taxable sales/.test(h)) return "taxable_sales_aed";
   if (/revenue|rvenue|turnover/.test(h)) return "revenue_aed";
   if (/address/.test(h)) return "address";
-  if (/email/.test(h)) return "contact_email";
-  if (/phone|mobile/.test(h)) return "contact_phone";
-  if (/contact/.test(h)) return "contact_name";
   if (/remark|follow up|notes?$|nature/.test(h)) return "notes";
   return "skip";
+}
+
+/** "Al Noor Trading LLC" is a company; "Fatima Benali" is a person. */
+const COMPANY_WORDS = /\b(llc|l l c|fze|fzco|fz|ltd|limited|plc|inc|est|establishment|trading|group|holding|holdings|company|co|corp|contracting|services|solutions|consultancy|partners)\b/i;
+const companyShare = (values: string[]) => (values.length === 0 ? 0 : values.filter((v) => COMPANY_WORDS.test(v.replace(/[^a-z0-9]+/gi, " "))).length / values.length);
+const serialColumn = (h: string) => /^(sr|s|serial|row)?\s*(no|number|num)?$|^#$/.test(norm(h)) || norm(h) === "";
+
+/**
+ * The guesses for a whole sheet: each heading (suggestField), then what the values say.
+ * - Two name columns ("Company" and "Client"): the one with companies is the client, a column of
+ *   people next to it is the contact person.
+ * - A plain "Status" column of Active / Inactive is the client's status, not the work's.
+ * - A "Client type" column whose words aren't legal forms (Trading, Services) is kept in the notes.
+ * - Every other column with something in it is kept in the client's notes under its heading
+ *   ("Emirate: Ajman"), so nothing in the file is lost and nobody has to decide about it.
+ */
+export function suggestMapping(sheet: SheetData): ColumnMapping {
+  const values = (col: number) => sheet.rows.map((r) => text(r.cells[col])).filter((v): v is string => v !== null);
+  const mapping: ImportField[] = sheet.headers.map(suggestField);
+
+  const names = mapping.flatMap((f, col) => (f === "legal_name" ? [col] : []));
+  if (names.length > 1) {
+    const score = (col: number) => companyShare(values(col)) * 2 + (/company|business|entity|legal/.test(norm(sheet.headers[col] ?? "")) ? 1 : 0);
+    const best = names.reduce((a, b) => (score(b) > score(a) ? b : a));
+    for (const col of names) {
+      if (col === best) continue;
+      mapping[col] = !mapping.includes("contact_name") && companyShare(values(col)) < 0.3 ? "contact_name" : "extra";
+    }
+  }
+
+  mapping.forEach((field, col) => {
+    const found = [...new Set(values(col))];
+    if (field === "work_status" && norm(sheet.headers[col] ?? "") === "status" && found.length > 0) {
+      const clientWords = found.filter((v) => suggestEnumValue("status", v) !== null).length;
+      if (clientWords * 2 >= found.length) mapping[col] = "status";
+    }
+    // "Client Type: Trading / Services" is an industry, not a legal form: keep the words in the notes
+    if ((field === "legal_form" || field === "client_type") && found.filter((v) => suggestEnumValue(field, v) !== null).length * 2 < found.length) mapping[col] = "extra";
+    if (field === "skip" && found.length > 0 && !serialColumn(sheet.headers[col] ?? "") && !/\binvoice\b|\bpayment\b/.test(norm(sheet.headers[col] ?? ""))) mapping[col] = "extra";
+  });
+  return mapping;
 }
 
 /** Best guess for a value in a choice field; null = staff must choose (we never guess silently). */
@@ -105,10 +148,12 @@ export function suggestEnumValue(field: EnumField, raw: string, lookups: ImportL
     case "owner":
       return suggestOwner(raw, lookups.staff);
     case "legal_form":
-      if (/juridical|company|llc|limited/.test(v)) return "juridical_person";
-      if (/natural|individual/.test(v)) return "natural_person";
-      if (/foundation/.test(v)) return "foundation";
+      // "Branch of foreign company" is a branch, not a company: the branch is checked first
       if (/branch/.test(v)) return "foreign_branch";
+      if (/foundation/.test(v)) return "foundation";
+      // a sole establishment has no legal personality of its own: its owner is the person
+      if (/natural|individual|\bsole\b/.test(v)) return "natural_person";
+      if (/juridical|company|llc|limited|\bltd\b|\bfze\b|\bfzco\b|\bfz\b|free zone establishment|pjsc|\bpsc\b|\bplc\b|\binc\b|corporation/.test(v)) return "juridical_person";
       return null;
     case "tax_treatment":
       if (/^sbr$|small business/.test(v)) return "sbr";
@@ -126,7 +171,7 @@ export function suggestEnumValue(field: EnumField, raw: string, lookups: ImportL
     case "status":
       if (/not respond/.test(v)) return "not_responding";
       if (/in ?active/.test(v)) return "inactive";
-      if (/waiting|awaiting/.test(v)) return "waiting_on_client";
+      if (/waiting|awaiting|pending/.test(v)) return "waiting_on_client";
       if (/onboard/.test(v)) return "onboarding";
       if (/^active$/.test(v)) return "active";
       return null;
@@ -282,7 +327,12 @@ export function buildCandidates(sheet: SheetData, mapping: ColumnMapping, valueM
     const expiryRaw = get("trade_license_expiry");
     const expiry = parseLooseDate(expiryRaw ?? null);
     if (expiryRaw !== undefined && expiryRaw !== null && !expiry) messages.push(`Row ${row.rowNumber}: couldn't read the licence expiry date "${String(expiryRaw)}".`);
-    const vatPeriod = parseVatPeriod(get("vat_period") ?? null);
+    const vatPeriod = parseVatPeriod(
+      mapping
+        .map((f, col) => (f === "vat_period" ? text(row.cells[col]) : null))
+        .filter((v): v is string => v !== null)
+        .join(" ") || null,
+    );
     if (vatPeriod && "unclear" in vatPeriod) messages.push(`Row ${row.rowNumber}: couldn't read the VAT period "${vatPeriod.unclear}". Write Monthly, or Quarterly with its first month (Quarterly, Feb).`);
     const vat = vatPeriod && !("unclear" in vatPeriod) ? vatPeriod : null;
 
@@ -321,9 +371,19 @@ export function buildCandidates(sheet: SheetData, mapping: ColumnMapping, valueM
       owner_id: enumValue("owner"),
       address: text(get("address")),
       // several columns can feed the notes (e.g. "Nature of Amendment" and "Remarks")
+      // and the columns the app has no box for keep their heading: "Emirate: Ajman"
       notes:
         mapping
-          .map((f, col) => (f === "notes" ? text(row.cells[col]) : null))
+          .map((f, col) => {
+            const value = text(row.cells[col]);
+            if (!value) return null;
+            if (f === "notes") return value;
+            const heading = (sheet.headers[col] ?? "").replace(/\s*\*\s*$/, "") || `Column ${col + 1}`;
+            if (f === "extra") return `${heading}: ${value}`;
+            // the app keeps no incorporation date on the client: it is used for the work AND kept here
+            const date = f === "event_date" && /incorporat/i.test(heading) ? parseLooseDate(row.cells[col] ?? null) : null;
+            return date ? `${heading}: ${formatDate(date)}` : null;
+          })
           .filter((v): v is string => v !== null)
           .join(" · ") || null,
     };

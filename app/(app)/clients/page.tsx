@@ -18,7 +18,7 @@ function str(v: string | string[] | undefined): string {
 
 export default async function ClientsPage({ searchParams }: PageProps<"/clients">) {
   const params = await searchParams;
-  await getCurrentUser();
+  const user = await getCurrentUser();
   const q = str(params.q).trim();
   const status = str(params.status);
   const treatment = str(params.treatment);
@@ -62,8 +62,9 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clients"
       filters={{ q, status, treatment, owner, service }}
       owners={owners}
       today={dubaiToday()}
-      bulkActions={<BulkClientActions />}
+      bulkActions={<BulkClientActions canDelete={user.role === "admin"} />}
       archivedNotice={params.archived === "1"}
+      deletedNotice={params.deleted === "1" ? Math.max(1, Number(str(params.n)) || 1) : null}
     />
   );
 }

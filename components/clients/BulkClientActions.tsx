@@ -4,12 +4,13 @@ import { useActionState } from "react";
 import { bulkEmailAction, type BulkState } from "@/app/(app)/clients/bulk-actions";
 import { Button } from "@/components/ui/basics";
 import { FormMessage, Select } from "@/components/ui/form";
+import { DeleteClients } from "./DeleteClients";
 
 /**
  * The ticked rows in the table belong to this form (form="bulk-form").
  * `readOnly` (preview mode) shows the bar but never sends anything.
  */
-export function BulkClientActions({ readOnly = false }: { readOnly?: boolean }) {
+export function BulkClientActions({ readOnly = false, canDelete = false }: { readOnly?: boolean; canDelete?: boolean }) {
   const [state, action, pending] = useActionState<BulkState, FormData>(bulkEmailAction, {});
   return (
     <div className="border-b border-line px-5 py-3">
@@ -23,6 +24,13 @@ export function BulkClientActions({ readOnly = false }: { readOnly?: boolean }) 
           {pending ? "Preparing…" : "Send"}
         </Button>
       </form>
+      {/* outside the email form: Enter in its confirm box must never send the emails */}
+      {canDelete && !readOnly ? (
+        <div className="mt-2 flex items-center gap-2 border-t border-line pt-2">
+          <span className="text-[13px] text-muted">Added by mistake?</span>
+          <DeleteClients label="Delete the ticked clients" />
+        </div>
+      ) : null}
       {state.error ? (
         <div className="mt-2">
           <FormMessage tone="error">{state.error}</FormMessage>

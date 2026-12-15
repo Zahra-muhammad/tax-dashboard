@@ -11,9 +11,11 @@ import {
   parseFinancialYear,
   suggestEnumValue,
   suggestField,
+  suggestMapping,
   type ColumnMapping,
 } from "@/lib/import/clients";
 import { parseLooseDate, readWorkbook, writeWorkbook } from "@/lib/import/excel";
+import type { SheetData } from "@/lib/import/types";
 
 /** A small workbook shaped like the team's tracker, plus TRN and licence columns. */
 function fixtureWorkbook(): Uint8Array {
@@ -94,6 +96,94 @@ describe("mapping columns and values", () => {
     expect(suggestEnumValue("tax_treatment", "QFZP")).toBe("qfzp");
     expect(suggestEnumValue("tax_treatment", "SRR")).toBeNull();
     expect(suggestEnumValue("tax_treatment", "SRR (Tax Liab)")).toBeNull();
+  });
+});
+
+describe("filled in for you: a company list with its own headings", () => {
+  // the shape of a list the team was given (11 Dec 2026): "Company" and "Client" side by side
+  const [sheet] = readWorkbook(
+    writeWorkbook([
+      {
+        name: "Companies",
+        rows: [
+          { "Sr. No": 1, Company: "Atlasine Beauty Salon LLC", Client: "Fatima Benali", Industry: "Beauty & Wellness", Emirate: "Ajman", TRN: "100000000000011", "Licence expiry": "31 May 2027", "Assigned to": "Daniel Mensah", Status: "Active", "Invoice status": "Paid" },
+          { "Sr. No": 2, Company: "Blue Harbour Trading FZE", Client: "Omar Haddad", Industry: "Trading", Emirate: "Dubai", TRN: "100000000000012", "Licence expiry": "1 Jan 2027", "Assigned to": "Daniel Mensah", Status: "Pending information", "Invoice status": "" },
+          { "Sr. No": 3, Company: "Sana Clinic", Client: "Sana Malik", Industry: "Health", Emirate: "Sharjah", TRN: "", "Licence expiry": "", "Assigned to": "", Status: "Inactive", "Invoice status": "" },
+        ],
+      },
+    ]),
+  ) as SheetData[];
+  const mapping = suggestMapping(sheet as SheetData);
+  const field = (h: string) => mapping[(sheet as SheetData).headers.indexOf(h)];
+
+  it("takes the companies as the clients and the people next to them as the contact", () => {
+    expect(field("Company")).toBe("legal_name");
+    expect(field("Client")).toBe("contact_name");
+  });
+
+  it("reads a Status of Active / Inactive / Pending information as the client's status, with no question", () => {
+    expect(field("Status")).toBe("status");
+    const words = distinctEnumValues(sheet as SheetData, mapping);
+    expect(Object.values(defaultValueMaps(words).status ?? {})).toEqual(["active", "inactive", "waiting_on_client"]);
+  });
+
+  it("keeps columns the app has no box for in the client's notes, under their heading", () => {
+    expect(field("Industry")).toBe("extra");
+    expect(field("Emirate")).toBe("extra");
+    expect(field("Sr. No")).toBe("skip");
+    expect(field("Invoice status")).toBe("skip");
+    const [atlasine] = buildCandidates(sheet as SheetData, mapping, defaultValueMaps(distinctEnumValues(sheet as SheetData, mapping)));
+    expect(atlasine?.client.legal_name).toBe("Atlasine Beauty Salon LLC");
+    expect(atlasine?.contacts).toEqual([{ name: "Fatima Benali", email: null, phone: null, is_primary: true }]);
+    expect(atlasine?.client.notes).toBe("Industry: Beauty & Wellness · Emirate: Ajman");
+    expect(atlasine?.client.ct_trn).toBe("100000000000011");
+  });
+
+  it("one name column called Client stays the client, whatever it holds", () => {
+    const [only] = readWorkbook(writeWorkbook([{ name: "S", rows: [{ Client: "Atlasine Beauty Salon LLC", Notes: "x" }] }])) as SheetData[];
+    expect(suggestMapping(only as SheetData)).toEqual(["legal_name", "notes"]);
+  });
+
+  it("a Client type of industries (Trading, Services) goes to the notes instead of asking", () => {
+    const [s] = readWorkbook(writeWorkbook([{ name: "S", rows: [{ "Company Name": "A LLC", "Client Type": "Trading" }, { "Company Name": "B LLC", "Client Type": "Services" }] }])) as SheetData[];
+    expect(suggestMapping(s as SheetData)).toEqual(["legal_name", "extra"]);
+    const [t] = readWorkbook(writeWorkbook([{ name: "S", rows: [{ "Company Name": "A LLC", "Client Type": "Juridical person" }] }])) as SheetData[];
+    expect(suggestMapping(t as SheetData)).toEqual(["legal_name", "legal_form"]);
+  });
+
+  it("a template-style list: every column lands somewhere, with no question", () => {
+    const [s] = readWorkbook(
+      writeWorkbook([
+        {
+          name: "Clients",
+          rows: [
+            { "Company Name *": "Gulf Pearl FZE", "Legal Form": "FZE", "Trade Licence No.": "JAFZA-11893", "Licence Expiry": "30/05/2027", "Incorporation Date": "21/08/2020", "VAT Period": "Quarterly", "VAT Stagger": "Feb/May/Aug/Nov", Services: "CT Return; TP Benchmarking", "Staff Owner": "Priya" },
+            { "Company Name *": "Rashid Sole Est", "Legal Form": "Sole Establishment", "Trade Licence No.": "CN-1", "Licence Expiry": "", "Incorporation Date": "", "VAT Period": "Monthly", "VAT Stagger": "Monthly", Services: "VAT Returns", "Staff Owner": "" },
+            { "Company Name *": "Kestrel Branch", "Legal Form": "Branch of foreign company", "Trade Licence No.": "", "Licence Expiry": "", "Incorporation Date": "", "VAT Period": "", "VAT Stagger": "", Services: "", "Staff Owner": "" },
+          ],
+        },
+      ]),
+    ) as SheetData[];
+    const m = suggestMapping(s as SheetData);
+    expect(m).toEqual(["legal_name", "legal_form", "trade_license_no", "trade_license_expiry", "event_date", "vat_period", "vat_period", "services", "owner"]);
+    const services = [
+      { code: "CT-1.4", name: "Corporate Tax Return Preparation & Filing", shortName: "CT Return Preparation & Filing" },
+      { code: "VAT-2.4", name: "VAT Return Preparation & Filing", shortName: "VAT Return Preparation & Filing" },
+      { code: "TP-3.1", name: "TP Benchmarking Report", shortName: "TP Benchmarking Report" },
+    ];
+    const lookups = { services, staff: [{ value: "priya-id", label: "Priya Nair" }] };
+    const [pearl, sole, branch] = buildCandidates(s as SheetData, m, defaultValueMaps(distinctEnumValues(s as SheetData, m), lookups));
+    expect(pearl?.client).toMatchObject({ legal_form: "juridical_person", trade_license_no: "JAFZA-11893", trade_license_expiry: "2027-05-30", vat_tax_period: "quarterly", vat_period_start_month: 2, owner_id: "priya-id" });
+    expect(pearl?.client.notes).toBe("Incorporation Date: 21 Aug 2020");
+    expect(pearl?.work.map((w) => w.code)).toEqual(["CT-1.4", "TP-3.1"]);
+    expect(pearl?.messages).toEqual([]);
+    expect(sole?.client).toMatchObject({ legal_form: "natural_person", vat_tax_period: "monthly" });
+    expect(branch?.client.legal_form).toBe("foreign_branch");
+  });
+
+  it("the team's tracker sheets keep their work status", () => {
+    const [s] = readWorkbook(writeWorkbook([{ name: "Deregistration", rows: [{ "Client Name": "A LLC", Status: "Submitted" }, { "Client Name": "B LLC", Status: "In process" }] }])) as SheetData[];
+    expect(suggestMapping(s as SheetData)).toEqual(["legal_name", "work_status"]);
   });
 });
 

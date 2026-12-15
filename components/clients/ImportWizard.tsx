@@ -15,7 +15,7 @@ import {
   ENUM_OPTIONS,
   IMPORT_FIELDS,
   mergeCandidates,
-  suggestField,
+  suggestMapping,
   suggestSheetService,
   type Candidate,
   type ColumnMapping,
@@ -36,7 +36,7 @@ const STATUS: Record<Candidate["status"], { label: string; tone: PillTone }> = {
 };
 
 const ENUM_LABEL: Record<EnumField, string> = {
-  legal_form: "Client type",
+  legal_form: "Legal form",
   client_type: "Licence type",
   tax_treatment: "Tax treatment",
   status: "Client status",
@@ -55,12 +55,32 @@ interface SheetChoice {
   service: string | null;
 }
 
+/** The words of every sheet in use, together: "CTR SUBMITTED" is matched once for the whole file. */
+function wordsOf(list: readonly SheetData[], choices: readonly SheetChoice[]): Partial<Record<EnumField, string[]>> {
+  const all: Partial<Record<EnumField, string[]>> = {};
+  list.forEach((s, i) => {
+    const c = choices[i];
+    if (!c?.use) return;
+    const found = distinctEnumValues(s, c.mapping);
+    for (const f of ENUM_FIELDS) if (found[f]?.length) all[f] = [...new Set([...(all[f] ?? []), ...(found[f] ?? [])])].sort((a, b) => a.localeCompare(b));
+  });
+  return all;
+}
+
+/** Our suggestions, with a person's own choices on top. */
+function mapsOf(words: Partial<Record<EnumField, string[]>>, picked: ValueMaps, lookups: ImportLookups): ValueMaps {
+  const suggested = defaultValueMaps(words, lookups);
+  return Object.fromEntries(ENUM_FIELDS.map((f) => [f, { ...suggested[f], ...picked[f] }]));
+}
+
 export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value: string; label: string }[] }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [sheets, setSheets] = useState<SheetData[] | null>(null);
   const [choices, setChoices] = useState<SheetChoice[]>([]);
   const [open, setOpen] = useState(0);
+  // the columns are filled in for you; the full list opens only to change something
+  const [editing, setEditing] = useState(false);
   // a person's own choices for the words in the file; the suggestions fill the rest
   const [picked, setPicked] = useState<ValueMaps>({});
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
@@ -71,21 +91,12 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
   const services = useMemo(() => ctx.services.filter((s) => s.enabled), [ctx.services]);
   const lookups = useMemo<ImportLookups>(() => ({ services, staff }), [services, staff]);
 
-  // the words of every sheet in use, together: "CTR SUBMITTED" is matched once for the whole file
-  const enumValues = useMemo(() => {
-    const all: Partial<Record<EnumField, string[]>> = {};
-    (sheets ?? []).forEach((s, i) => {
-      const c = choices[i];
-      if (!c?.use) return;
-      const found = distinctEnumValues(s, c.mapping);
-      for (const f of ENUM_FIELDS) if (found[f]?.length) all[f] = [...new Set([...(all[f] ?? []), ...(found[f] ?? [])])].sort((a, b) => a.localeCompare(b));
-    });
-    return all;
-  }, [sheets, choices]);
-  const valueMaps = useMemo<ValueMaps>(() => {
-    const suggested = defaultValueMaps(enumValues, lookups);
-    return Object.fromEntries(ENUM_FIELDS.map((f) => [f, { ...suggested[f], ...picked[f] }]));
-  }, [enumValues, lookups, picked]);
+  const enumValues = useMemo(() => wordsOf(sheets ?? [], choices), [sheets, choices]);
+  const suggestedWords = useMemo(() => defaultValueMaps(enumValues, lookups), [enumValues, lookups]);
+  const valueMaps = useMemo<ValueMaps>(() => mapsOf(enumValues, picked, lookups), [enumValues, lookups, picked]);
+  // only the words we couldn't read are asked about (they stay in the list once chosen)
+  const unread = (field: EnumField) => (enumValues[field] ?? []).filter((v) => !suggestedWords[field]?.[v]);
+  const askFields = ENUM_FIELDS.filter((f) => unread(f).length > 0);
 
   const plans = useMemo(() => new Map((candidates ?? []).map((c) => [c.key, buildImportPlan(c.work, c.client, ctx)])), [candidates, ctx]);
 
@@ -106,8 +117,8 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
     return ENUM_OPTIONS[field].map((o) => ({ value: o, label: o.replace(/_/g, " ") }));
   }
 
-  async function preview(list: SheetData[]) {
-    const merged = mergeCandidates(list.flatMap((s, i) => (choices[i]?.use ? [buildCandidates(s, choices[i].mapping, valueMaps, choices[i].service)] : [])));
+  async function preview(list: SheetData[], ch: SheetChoice[] = choices, maps: ValueMaps = valueMaps) {
+    const merged = mergeCandidates(list.flatMap((s, i) => (ch[i]?.use ? [buildCandidates(s, ch[i].mapping, maps, ch[i].service)] : [])));
     const checked = checkAgainstExisting(merged, await existingClientsAction());
     setCandidates(checked);
     // a client with the same name as one in the app is never ticked by itself
@@ -165,7 +176,8 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
     );
   }
 
-  const step = ready ? (ENUM_FIELDS.some((f) => (enumValues[f] ?? []).length > 0) ? 4 : 3) : 3;
+  const step = ready ? (askFields.length > 0 ? 4 : 3) : 3;
+  const missingName = choices.some((c) => c.use && !c.mapping.includes("legal_name"));
 
   return (
     <div className="space-y-5">
@@ -184,14 +196,17 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
               const r = await analyzeWorkbookAction(fd);
               if ("error" in r) return setError(r.error);
               const found = r.sheets.map((s) => {
-                const mapping = s.headers.map(suggestField) as ColumnMapping;
+                const mapping = suggestMapping(s);
                 return { use: s.rows.length > 0 && mapping.includes("legal_name"), mapping, service: suggestSheetService(s, mapping, lookups) };
               });
               setSheets(r.sheets);
               setChoices(found);
               setOpen(Math.max(0, found.findIndex((c) => c.use)));
+              setEditing(false);
               setPicked({});
               setCandidates(null);
+              // everything is filled in already: show the clients straight away
+              if (found.some((c) => c.use)) await preview(r.sheets, found, mapsOf(wordsOf(r.sheets, found), {}, lookups));
             })
           }
         >
@@ -202,7 +217,15 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
 
       {sheets && sheet && choice ? (
         <Card>
-          <CardHeader title="2. Check the sheets and columns" subtitle="We guessed from the headings. Change anything that's wrong; columns set to “Don't import” are ignored." />
+          <CardHeader
+            title="2. What goes where"
+            subtitle="Filled in for you from your file's headings: one choice per column, never per company. Change something only if it's wrong."
+            action={
+              <Button type="button" variant="ghost" onClick={() => setEditing((e) => !e)} aria-expanded={editing || missingName}>
+                {editing ? "Done" : "Change"}
+              </Button>
+            }
+          />
           <div className="space-y-4 p-5">
             <ul className="flex flex-wrap gap-2" aria-label="Sheets in the file">
               {sheets.map((s, i) => (
@@ -226,6 +249,9 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
                     </Select>
                   </label>
                 ) : null}
+                {!editing && !missingName ? (
+                  <ColumnSummary headers={sheet.headers} mapping={choice.mapping} />
+                ) : (
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {sheet.headers.map((h, col) => (
                     <label key={`${h}-${col}`} className={cx("block rounded-[10px] border p-3", choice.mapping[col] === "skip" ? "border-divider bg-canvas" : "border-line")}>
@@ -242,27 +268,31 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
                     </label>
                   ))}
                 </div>
+                )}
               </>
             )}
             {used.length === 0 ? <FormMessage tone="error">Tick at least one sheet.</FormMessage> : null}
-            {choices.map((c, i) => (c.use && !c.mapping.includes("legal_name") ? <FormMessage key={sheets[i]?.name} tone="error">Choose which column of “{sheets[i]?.name}” holds the client name.</FormMessage> : null))}
+            {choices.map((c, i) => (c.use && !c.mapping.includes("legal_name") ? <FormMessage key={sheets[i]?.name} tone="error">Choose which column of “{sheets[i]?.name}” holds the company names.</FormMessage> : null))}
           </div>
         </Card>
       ) : null}
 
       {ready && step === 4 ? (
         <Card>
-          <CardHeader title="3. Match the words" subtitle="The words used in your file, and what they mean here. A yellow one isn't known: choose its meaning, or leave it empty. We never guess silently." />
+          <CardHeader
+            title="3. Words we couldn't read"
+            subtitle="Everything else in your file was matched for you. Choose what these mean, or leave them empty: you can fill them in on the client later."
+          />
           <div className="space-y-5 p-5">
-            {ENUM_FIELDS.filter((f) => (enumValues[f] ?? []).length > 0).map((field) => {
-              const unknown = (enumValues[field] ?? []).filter((v) => !valueMaps[field]?.[v]).length;
+            {askFields.map((field) => {
+              const unknown = unread(field).filter((v) => !valueMaps[field]?.[v]).length;
               return (
                 <div key={field}>
                   <p className="mb-2 flex items-center gap-2 text-[13px] font-medium">
-                    {ENUM_LABEL[field]} {unknown > 0 ? <Pill tone="amber">{unknown} to choose</Pill> : null}
+                    {ENUM_LABEL[field]} {unknown > 0 ? <Pill tone="amber">{unknown} left</Pill> : null}
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                    {(enumValues[field] ?? []).map((v) => (
+                    {unread(field).map((v) => (
                       <label key={v} className="flex items-center gap-2 text-[13px]">
                         <span className="w-40 shrink-0 truncate" title={v}>“{v}”</span>
                         <Select
@@ -378,6 +408,32 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
       <p className="text-[12px] text-muted">
         Old invoices aren&apos;t brought in: invoice numbers must have no gaps. Keep what is still owed in the Notes column. One client at a time? <Link href="/clients/new" className="underline">Add a client</Link>.
       </p>
+    </div>
+  );
+}
+
+/** What each column becomes, in a few lines: the columns kept in the notes and the ones left out are grouped. */
+function ColumnSummary({ headers, mapping }: { headers: string[]; mapping: ColumnMapping }) {
+  const named = (field: ImportField) => headers.filter((h, col) => mapping[col] === field && h.trim() !== "");
+  const kept = named("extra");
+  const left = named("skip");
+  return (
+    <div className="space-y-2 text-[13px]" data-testid="column-summary">
+      <ul className="grid gap-x-8 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
+        {headers.map((h, col) => {
+          const field = mapping[col] ?? "skip";
+          if (field === "skip" || field === "extra") return null;
+          return (
+            <li key={`${h}-${col}`} className="flex min-w-0 gap-1.5">
+              <span className="truncate text-muted" title={h}>{h}</span>
+              <span aria-hidden className="text-faint">→</span>
+              <span className="truncate font-medium">{IMPORT_FIELDS[field]}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {kept.length > 0 ? <p className="text-muted">Kept in each client&apos;s notes, with the heading (the app has no box for them): {kept.join(", ")}</p> : null}
+      {left.length > 0 ? <p className="text-faint">Left out: {left.join(", ")}</p> : null}
     </div>
   );
 }

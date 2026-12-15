@@ -33,7 +33,10 @@ Open the client, press “Log contact”, choose how (call, WhatsApp, meeting), 
 Open the client and press “Show full numbers (logged)” next to the masked number. The app keeps a record of who looked and when.
 
 ## How to archive a client
-Only the Head of department and the Admin can do this. Open the client and press “Archive client” at the bottom of the details. Nothing is ever deleted: the record and its history stay.
+Only the Head of department and the Admin can do this. Open the client and press “Archive client” at the bottom of the details. The record and its history stay.
+
+## How to delete a client
+Only the Admin can do this, for a client added by mistake. Open the client and press “Delete client” at the bottom of the details, or on Clients press “Select”, tick several, and press “Delete the ticked clients”. Type DELETE to confirm. Its contacts, open work, drafts and documents go too, and it can't be undone. A client with tax records (an invoice issued, a payment, a return filed, finished work, an approved calculation or a proposal sent) can't be deleted, because the law says to keep them: archive it instead.
 
 ## How to export all data of one client
 Open the client. The Admin sees “Export all data (data request)” in the details. It makes one Excel file with everything the app has about that client.

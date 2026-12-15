@@ -145,6 +145,8 @@ The `.test` addresses can never receive email.
 | `npm run seed:reset:check` | Shows what the reset would remove, and changes nothing |
 | `npm run project:check` | Shows whether the project in `.env.local` is marked test or live (section 1.3) |
 | `npm run project:mark-test` / `project:mark-live` | Marks the project once as test (finapt-tax-test) or live. Browser tests, live security tests, seed and seed:reset only run on test |
+| `npm run backup` | Saves everything (tables, logins, uploaded files) to a dated folder on your computer and checks that it can be restored. Only reads from Supabase (section 7, "Backups and restore") |
+| `npm run backup:restore` | Puts such a copy into a new, **empty** Supabase project; refuses one in use |
 | `npm run jobs:run` | Runs the daily job now (or `npm run jobs:run -- 2027-01-01` to run it as if it were that date). Needs `JOBS_DB_URL` (section 5). |
 | `npm run assistant:index` | Reads the assistant's guide (`docs/assistant-guide`), the go-live checklist, the tax rules and the services into its search table. Run it after you change a guide file, a tax rule or a service (section 6) |
 | `npm run assistant:check` | A short conversation with Claude about a made-up office, to see that `ASSISTANT_API_KEY` works and how it answers (section 6). Costs a few cents |
@@ -300,7 +302,7 @@ Without a graphics card an answer can take several seconds. The first one is the
 ## 7. How the data is protected
 
 - **Database rules.** Row Level Security is on for every table, and roles are enforced in the database as well as the screens. Read the policies in one file: [supabase/migrations/20261121000600_triggers_rls.sql](supabase/migrations/20261121000600_triggers_rls.sql).
-- **Nothing is deleted.** Records are archived instead. Issued invoices are read-only; corrections use a credit note.
+- **Nothing is deleted, with one exception.** Records are archived instead. Issued invoices are read-only; corrections use a credit note. The exception: the Admin can delete a client added by mistake, with what is attached to it, but only while it has no tax records (no invoice issued, payment, filed return, finished work, approved calculation or sent proposal). The database decides, in `delete_clients()` ([20261215000100_delete_clients.sql](supabase/migrations/20261215000100_delete_clients.sql)); a plain delete is still refused for everyone, and the History keeps who deleted what.
 - **The audit log can't be changed.** Database triggers write it, so no screen or API call can skip it. Nobody can edit, delete, empty (TRUNCATE) or add to it by hand, not even with the service role key ([20261126000100_audit_log_lockdown.sql](supabase/migrations/20261126000100_audit_log_lockdown.sql)).
 - **Keys and roles.** The service role key is server-only, and you can't get it without a check ([lib/supabase/admin.ts](lib/supabase/admin.ts)). The daily job runs as the limited `finapt_jobs` role, never as the database owner ([20261126000200_jobs_role.sql](supabase/migrations/20261126000200_jobs_role.sql)).
 - **Identity numbers.** Emirates ID and passport numbers sit in a separate, locked table. Lists show them masked (`784-****-****-12`), and every time someone opens the full number it is logged.
@@ -322,7 +324,14 @@ Without a graphics card an answer can take several seconds. The first one is the
 
 - **Point-in-time recovery** needs a paid Supabase plan plus the PITR add-on (Project Settings → Add-ons).
 - **To restore:** go to Database → Backups → Point in time, pick the moment just before the problem, and restore. If you can, restore into a new project first, check it, then switch over.
-- **Your own copy:** also keep a regular export with `pg_dump`, using the Session pooler connection string.
+- **Your own copy (free, also on the free Supabase plan, which makes no backups itself):** `npm run backup`. It saves all tables, the staff logins and all uploaded files to a dated folder in `Documents\FinApt backups`, and then does a practice restore in the computer's memory to prove the copy works. It only reads from Supabase. Supabase's own backups never include uploaded files, so keep doing this on a paid plan too.
+  - Run it every working day: everything entered since the last copy is lost if something goes wrong. The files an earlier copy already has aren't downloaded again.
+  - The folder holds full identity numbers, client documents and scrambled passwords. Keep it private, never in a Git folder (the command refuses that), and keep a second copy somewhere else, e.g. a USB disk locked in the office. To use another folder, set `FINAPT_BACKUP_DIR` in `.env.local`.
+- **To restore your own copy** (it only goes into a new, empty project, so it can't overwrite anything):
+  1. Create a new Supabase project and put its keys in `.env.restore.local` (the same names as in `.env.local`).
+  2. In PowerShell: `$env:FINAPT_ENV_FILE = ".env.restore.local"`, then `npm run db:push`.
+  3. `npm run backup:restore`, choose the copy, and type the project ref. Every table is compared with the copy before it's kept.
+  4. `Remove-Item Env:FINAPT_ENV_FILE`. Give `finapt_jobs` a password again (section 5), set the Auth settings as in section 1, put the new keys on Vercel and redeploy. Staff log in with the same passwords; two-step login has to be set up again.
 - **Retention:** records are never deleted automatically. CT records must be kept 7 years, and longer while a refund or audit is open.
 
 ## 8. Questions for FinApt management

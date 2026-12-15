@@ -51,6 +51,9 @@ export function suggestService(raw: string, services: readonly Pick<PlanService,
   if (!v) return null;
   const exact = services.find((s) => v === norm(s.code) || v === norm(s.name) || v === norm(s.shortName) || v.startsWith(`${norm(s.code)} `));
   if (exact) return exact.code;
+  // the start of one service's name: "TP Benchmarking" for "TP Benchmarking Report"
+  const starts = v.includes(" ") ? services.filter((s) => norm(s.name).startsWith(v) || norm(s.shortName).startsWith(v)) : [];
+  if (starts.length === 1 && starts[0]) return starts[0].code;
   const has = (code: string) => (services.some((s) => s.code === code) ? code : null);
   const vat = /\bvat\b/.test(v);
   if (/\bde ?registration\b|\bderegister/.test(v)) return has(vat ? "VAT-2.2" : "CT-1.2");

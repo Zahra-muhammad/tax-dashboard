@@ -26,6 +26,7 @@ export function ClientListView({
   today,
   bulkActions,
   archivedNotice = false,
+  deletedNotice = null,
 }: {
   rows: ClientListRow[];
   filters: ClientListFilters;
@@ -34,6 +35,8 @@ export function ClientListView({
   /** the "For the ticked clients" bar */
   bulkActions: ReactNode;
   archivedNotice?: boolean;
+  /** how many clients were just deleted */
+  deletedNotice?: number | null;
 }) {
   const { q, status, treatment, owner, service } = filters;
   const expiringSoon = (d: string | null) => d !== null && isIsoDate(d) && daysBetween(today, d) <= 30;
@@ -61,6 +64,11 @@ export function ClientListView({
       {archivedNotice ? (
         <div className="mb-4">
           <FormMessage tone="success">The client was archived.</FormMessage>
+        </div>
+      ) : null}
+      {deletedNotice ? (
+        <div className="mb-4">
+          <FormMessage tone="success">{deletedNotice === 1 ? "The client was deleted." : `${deletedNotice} clients were deleted.`}</FormMessage>
         </div>
       ) : null}
 

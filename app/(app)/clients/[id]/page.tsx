@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { archiveRowAction } from "../actions";
 import { CommunicationForm, ContactForm, DocumentUploadForm } from "@/components/clients/ClientSubForms";
+import { DeleteClients } from "@/components/clients/DeleteClients";
 import { RevealIdentity } from "@/components/clients/RevealIdentity";
 import { HistoryList } from "@/components/history/HistoryList";
 import { EinvoicingCard } from "@/components/clients/EinvoicingCard";
@@ -267,7 +268,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
       <div className={tab === "services" ? "" : "grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]"}>
         <Reveal k={tab === "services" ? `services ${taskId ?? ""}` : tab} className="block min-w-0">
       {tab === "overview" ? (
-        <OverviewTab overview={overview} client={client} fye={fye} today={today} members={rowsOf(members).map((m) => ({ id: String(m.id), name: String(m.legal_name) }))} contacts={rowsOf(contacts)} services={services} canArchive={user.role !== "staff"} />
+        <OverviewTab overview={overview} client={client} fye={fye} today={today} members={rowsOf(members).map((m) => ({ id: String(m.id), name: String(m.legal_name) }))} contacts={rowsOf(contacts)} services={services} canArchive={user.role !== "staff"} canDelete={user.role === "admin"} />
       ) : null}
       {tab === "services" ? <ServicesTab clientId={id} taskId={taskId} user={user} /> : null}
       {tab === "calculations" ? <CalculationsTab rows={calcRows} tasks={taskRows} clientId={id} /> : null}
@@ -295,6 +296,7 @@ async function OverviewTab({
   contacts,
   services,
   canArchive,
+  canDelete,
 }: {
   overview: ClientOverview;
   client: z.infer<typeof clientSchema>;
@@ -304,7 +306,11 @@ async function OverviewTab({
   contacts: Record<string, unknown>[];
   services: ServiceStatus[];
   canArchive: boolean;
+  /** the Admin: a client without tax records can be deleted for good */
+  canDelete: boolean;
 }) {
+  // why it can't be deleted (an invoice issued, a return filed…), or null; the database decides again on delete
+  const blockedBy = canDelete ? (((await (await createClient()).rpc("client_delete_blockers", { p_client_id: client.id })).data ?? null) as string | null) : null;
   return (
     <div className="space-y-4">
       <StatusBox waiting={overview.waiting} />
@@ -376,8 +382,10 @@ async function OverviewTab({
           {client.notes ? <Detail label="Notes"><span className="whitespace-pre-wrap">{client.notes}</span></Detail> : null}
         </dl>
         {canArchive ? (
-          <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
             <a href={`/api/clients/${client.id}/export`} className="text-[12px] text-muted underline hover:text-ink">Export all data (data request)</a>
+            {canDelete && blockedBy ? <span className="text-[12px] text-muted">Can&apos;t be deleted ({blockedBy}): keep it, or archive it.</span> : null}
+            {canDelete && !blockedBy ? <DeleteClients clients={[{ id: client.id, name: client.legal_name }]} /> : null}
             <form action={archiveRowAction}>
               <input type="hidden" name="table" value="clients" />
               <input type="hidden" name="id" value={client.id} />

@@ -7,13 +7,17 @@ Brings in many clients from one Excel file, with their services and open work. Y
 ## How to import clients from Excel
 1. Open Clients and press “Import from Excel”.
 2. Press “Download the Excel template” and fill it in, or use the team's own tracker as it is.
-3. Choose the file and press “Read the file”.
-4. Check the sheets and the columns. Change any column that is wrong.
-5. Match the words the app doesn't know (they are yellow).
-6. Press “Preview”, choose the clients, and import them.
+3. Choose the file and press “Read the file”. The app fills everything in by itself from the headings and shows the clients straight away.
+4. Under “What goes where” you see where each column goes. Press “Change” only if one is wrong. You choose once per column, never once per company.
+5. Columns the app has no box for (for example Emirate or Industry) are kept in each client's notes, with their heading.
+6. Only words the app can't read are asked about (they are yellow), for example a staff name that has no login. Leave them empty if you're not sure.
+7. Choose the clients and import them. After a change, press “Preview” again.
 
 ## How to fix clients that were not imported
 The page lists every client that wasn't saved, with the reason. Fix them in the Excel file and upload it again. The ones already saved are skipped.
+
+## How to undo an import that went wrong
+The Admin can delete clients that were added by mistake: on Clients press “Select”, tick them, and press “Delete the ticked clients”. The Clients guide explains how to delete a client.
 
 ## Common mistakes with the import
 - Old invoices are not brought in, because invoice numbers must have no gaps. Write what is still owed in the Notes column.
