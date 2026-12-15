@@ -6,6 +6,7 @@ import { z } from "zod";
 import { archiveRowAction } from "../actions";
 import { CommunicationForm, ContactForm, DocumentUploadForm } from "@/components/clients/ClientSubForms";
 import { DeleteClients } from "@/components/clients/DeleteClients";
+import { ClientDropDocuments } from "@/components/clients/ClientDropDocuments";
 import { RevealIdentity } from "@/components/clients/RevealIdentity";
 import { HistoryList } from "@/components/history/HistoryList";
 import { EinvoicingCard } from "@/components/clients/EinvoicingCard";
@@ -272,7 +273,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
       ) : null}
       {tab === "services" ? <ServicesTab clientId={id} taskId={taskId} user={user} /> : null}
       {tab === "calculations" ? <CalculationsTab rows={calcRows} tasks={taskRows} clientId={id} /> : null}
-      {tab === "documents" ? <DocumentsTab clientId={id} today={today} canArchive={user.role !== "staff"} /> : null}
+      {tab === "documents" ? <DocumentsTab clientId={id} today={today} canArchive={user.role !== "staff"} licenceExpiry={client.trade_license_expiry} /> : null}
       {tab === "communication" ? <CommunicationTab clientId={id} /> : null}
       {tab === "fees" ? <FeesTab clientId={id} /> : null}
       {tab === "history" ? <HistoryTab clientId={id} /> : null}
@@ -454,7 +455,7 @@ async function CalculationsTab({ rows, tasks, clientId }: { rows: z.infer<typeof
   return <ClientCalculations groups={groupCalculations(calcRows)} waiting={waiting} documents={documents} />;
 }
 
-async function DocumentsTab({ clientId, today, canArchive }: { clientId: string; today: string; canArchive: boolean }) {
+async function DocumentsTab({ clientId, today, canArchive, licenceExpiry }: { clientId: string; today: string; canArchive: boolean; licenceExpiry: string | null }) {
   const supabase = await createClient();
   const { data, error: readError } = await supabase
     .from("client_documents")
@@ -498,7 +499,11 @@ async function DocumentsTab({ clientId, today, canArchive }: { clientId: string;
           </ul>
         )}
       </Card>
-      <Card><CardHeader title="Upload a document" /><div className="p-5"><DocumentUploadForm clientId={clientId} /></div></Card>
+      <Card>
+        <CardHeader title="Upload documents" subtitle="Drop several at once, or a whole folder." />
+        <div className="p-5"><ClientDropDocuments clientId={clientId} licenceExpiry={licenceExpiry} /></div>
+      </Card>
+      <Card><CardHeader title="Upload a document" subtitle="One at a time, with its checklist line if you want to choose it." /><div className="p-5"><DocumentUploadForm clientId={clientId} /></div></Card>
     </div>
   );
 }

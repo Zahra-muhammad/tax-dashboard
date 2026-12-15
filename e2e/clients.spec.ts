@@ -270,3 +270,56 @@ test("fields that still need an answer are yellow until they are filled in", asy
   await expect(name).toHaveAttribute("data-empty", "true");
   // nothing is saved by this test
 });
+
+test("import with documents: each dropped file goes to its client and ticks its checklist", async ({ page }) => {
+  await logIn(page, "staff1");
+  const name = testName("Docs Import LLC");
+  const started = new Date(Date.now() - 10 * 86_400_000);
+  const dayFirst = `${String(started.getDate()).padStart(2, "0")}/${String(started.getMonth() + 1).padStart(2, "0")}/${started.getFullYear()}`;
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Client name", "Corporate Tax TRN"], [name, fakeTrn()]]), "Clients");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Client name", "Service", "Work status", "Date the deadline counts from"], [name, "CT-1.1", "Open", dayFirst]]), "Open work");
+  await page.goto("/clients/import");
+  await page.getByLabel("Excel file").setInputFiles({ name: "new-clients.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer });
+  await page.getByRole("button", { name: "Read the file" }).click();
+  // filled in by itself: the clients show without pressing anything else
+  await expect(page.getByText("New: 1")).toBeVisible({ timeout: 30_000 });
+
+  await page.getByLabel("Documents to upload").setInputFiles([
+    { name: `${name} - Trade Licence.pdf`, mimeType: "application/pdf", buffer: TINY_PDF },
+    { name: "scan_0001.pdf", mimeType: "application/pdf", buffer: TINY_PDF },
+  ]);
+  await expect(page.getByText("2 documents: 1 matched to a client, 1 to choose (yellow)")).toBeVisible();
+  await expect(page.getByLabel(`Type of ${name} - Trade Licence.pdf`)).toHaveValue("Trade License");
+  await page.getByRole("button", { name: "Remove scan_0001.pdf" }).click();
+  await page.getByRole("button", { name: "Import 1 client and 1 document", exact: true }).click();
+  await expect(page.getByText(/1 document uploaded to its client, 1 checklist line ticked\./)).toBeVisible({ timeout: 60_000 });
+
+  const db = testAdmin();
+  const { data: client } = await db.from("clients").select("id").eq("legal_name", name).single();
+  const { data: docs } = await db.from("client_documents").select("doc_type, file_name").eq("client_id", client?.id);
+  expect(docs).toEqual([{ doc_type: "Trade License", file_name: `${name} - Trade Licence.pdf` }]);
+  const { data: lines } = await db.from("task_checklist").select("label, received, tasks!inner(client_id)").eq("tasks.client_id", client?.id).eq("received", true);
+  expect(lines?.map((l) => l.label)).toEqual(["Valid Trade License"]);
+});
+
+test("a client's Documents tab takes several documents at once", async ({ page }) => {
+  const client = await createTestClient("Drop Docs LLC", { trade_license_expiry: "2030-06-30" });
+  await logIn(page, "staff1");
+  await page.goto(`/clients/${client.id}?tab=documents`);
+  await page.getByLabel("Documents to upload").setInputFiles([
+    { name: "Passport of owner.pdf", mimeType: "application/pdf", buffer: TINY_PDF },
+    { name: "Trade Licence 2030.pdf", mimeType: "application/pdf", buffer: TINY_PDF },
+  ]);
+  await expect(page.getByLabel("Type of Passport of owner.pdf")).toHaveValue("Passport");
+  await expect(page.getByLabel("Type of Trade Licence 2030.pdf")).toHaveValue("Trade License");
+  // a trade licence's expiry comes from the client's details
+  await expect(page.getByLabel("Expiry of Trade Licence 2030.pdf")).toHaveValue("2030-06-30");
+  await page.getByRole("button", { name: "Upload 2 documents" }).click();
+  await expect(page.getByText(/2 documents uploaded\./)).toBeVisible({ timeout: 60_000 });
+  const { data: docs } = await testAdmin().from("client_documents").select("doc_type, expiry_date").eq("client_id", client.id).order("doc_type");
+  expect(docs).toEqual([
+    { doc_type: "Passport", expiry_date: null },
+    { doc_type: "Trade License", expiry_date: "2030-06-30" },
+  ]);
+});

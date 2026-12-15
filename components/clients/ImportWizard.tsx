@@ -3,9 +3,13 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { analyzeWorkbookAction, existingClientsAction, finishImportAction, importPartAction, type ImportPartResult } from "@/app/(app)/clients/import/actions";
+import { DocumentRows, DropZone, type PickedFile } from "@/components/documents/DropDocuments";
+import { uploadDocument } from "@/components/documents/upload";
 import { Button, ButtonLink, Card, CardHeader, cx, Pill, type PillTone } from "@/components/ui/basics";
 import { FormMessage, Input, Select } from "@/components/ui/form";
 import { planSummary, type PlanContext } from "@/lib/clients/plan";
+import { documentProblem } from "@/lib/documents";
+import { guessDocuments, type DroppedDocument } from "@/lib/import/documents";
 import {
   buildCandidates,
   checkAgainstExisting,
@@ -87,6 +91,11 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<ImportPartResult | null>(null);
+  // documents dropped with the file: each goes to its client right after the client is saved
+  const [docFiles, setDocFiles] = useState<Map<string, File>>(new Map());
+  const [docs, setDocs] = useState<DroppedDocument[]>([]);
+  const [docProgress, setDocProgress] = useState<{ done: number; total: number } | null>(null);
+  const [docResult, setDocResult] = useState<{ uploaded: number; ticked: number; failed: { name: string; error: string }[] } | null>(null);
 
   const services = useMemo(() => ctx.services.filter((s) => s.enabled), [ctx.services]);
   const lookups = useMemo<ImportLookups>(() => ({ services, staff }), [services, staff]);
@@ -99,6 +108,22 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
   const askFields = ENUM_FIELDS.filter((f) => unread(f).length > 0);
 
   const plans = useMemo(() => new Map((candidates ?? []).map((c) => [c.key, buildImportPlan(c.work, c.client, ctx)])), [candidates, ctx]);
+
+  // the clients a document can be for: the ones in the preview that can be imported
+  const targets = useMemo(
+    () => (candidates ?? []).filter((c) => c.status !== "duplicate" && c.status !== "invalid").map((c) => ({ key: c.key, name: c.client.legal_name, licenceExpiry: c.client.trade_license_expiry })),
+    [candidates],
+  );
+  const docClient = (d: DroppedDocument) => (d.client && targets.some((t) => t.key === d.client) ? d.client : null);
+  const uploadable = (d: DroppedDocument) => {
+    const file = docFiles.get(d.id);
+    return file !== undefined && documentProblem(file) === null;
+  };
+  const docsToSend = docs.filter((d) => uploadable(d) && docClient(d) !== null && chosen.has(docClient(d) as string));
+  function addDocs(files: PickedFile[]) {
+    setDocFiles((m) => new Map([...m, ...files.map((f) => [f.id, f.file] as const)]));
+    setDocs((list) => [...list, ...guessDocuments(files.map((f) => ({ id: f.id, path: f.path, name: f.file.name })), targets)]);
+  }
 
   const sheet = sheets?.[open];
   const choice = choices[open];
@@ -150,7 +175,37 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
     }
     await finish();
     setProgress(null);
+    await uploadDocs(total);
     setResult(total);
+  }
+
+  /** The dropped documents, to the clients that were just saved (the checklists tick as usual). */
+  async function uploadDocs(saved: ImportPartResult) {
+    if (docs.length === 0) return;
+    const ids = new Map(saved.imported.map((c) => [c.key, c.clientId]));
+    const out = { uploaded: 0, ticked: 0, failed: [] as { name: string; error: string }[] };
+    const todo = docs.filter((d) => uploadable(d) && docClient(d) !== null && ids.has(docClient(d) as string));
+    for (const d of docsToSend) if (!todo.includes(d)) out.failed.push({ name: d.name, error: "its client wasn't saved" });
+    setDocProgress({ done: 0, total: todo.length });
+    const queue = [...todo];
+    let done = 0;
+    await Promise.all(
+      Array.from({ length: 3 }, async () => {
+        for (let d = queue.shift(); d; d = queue.shift()) {
+          const file = docFiles.get(d.id) as File;
+          const r = await uploadDocument(file, { clientId: ids.get(docClient(d) as string) as string, docType: d.type, expiryDate: d.expiry }).catch(() => ({ error: "The connection was lost." }));
+          if ("error" in r) out.failed.push({ name: d.name, error: r.error });
+          else {
+            out.uploaded += 1;
+            out.ticked += r.ticked.length;
+          }
+          done += 1;
+          setDocProgress({ done, total: todo.length });
+        }
+      }),
+    );
+    setDocProgress(null);
+    setDocResult(out);
   }
 
   if (result) {
@@ -162,6 +217,13 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
         <FormMessage tone="success">
           {n} {n === 1 ? "client" : "clients"} imported. Work set up: {planSummary(tasks, repeats)}.
         </FormMessage>
+        {docResult ? (
+          <FormMessage tone={docResult.failed.length ? "error" : "success"}>
+            {docResult.uploaded} {docResult.uploaded === 1 ? "document" : "documents"} uploaded to {docResult.uploaded === 1 ? "its client" : "their clients"}
+            {docResult.ticked > 0 ? `, ${docResult.ticked} checklist ${docResult.ticked === 1 ? "line" : "lines"} ticked` : ""}.
+            {docResult.failed.length > 0 ? ` ${docResult.failed.length} not uploaded: ${docResult.failed.map((f) => `${f.name} (${f.error})`).join("; ")}. Upload them on the client's Documents tab.` : ""}
+          </FormMessage>
+        ) : null}
         {result.failed.length > 0 ? (
           <div className="rounded-[10px] bg-amber-bg px-3.5 py-3 text-[13px] text-amber-fg" data-testid="import-failed">
             <p className="font-medium">{result.failed.length} {result.failed.length === 1 ? "client wasn't" : "clients weren't"} saved. Fix them in the file and upload it again: the saved ones are skipped.</p>
@@ -392,12 +454,40 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
                   </tbody>
                 </table>
               </div>
+              <section className="space-y-3 border-t border-line px-5 py-4" aria-labelledby="import-docs">
+                <div>
+                  <h3 id="import-docs" className="text-[14px] font-semibold">Documents (optional)</h3>
+                  <p className="text-[12.5px] text-muted">Trade licences, IDs, certificates… They go to each client as it is saved, and tick its checklist.</p>
+                </div>
+                <DropZone
+                  onFiles={addDocs}
+                  disabled={Boolean(progress || docProgress)}
+                  hint="Each file goes to the client whose name is on its folder or in its file name (e.g. “Sunrise Bakery – Trade Licence.pdf”). What it is comes from its name too. Check them below before importing."
+                />
+                {docs.length > 0 ? (
+                  <>
+                    <p className="text-[12.5px] text-muted" aria-live="polite">
+                      {docs.length} {docs.length === 1 ? "document" : "documents"}: {docs.filter((d) => docClient(d) !== null).length} matched to a client
+                      {docs.some((d) => docClient(d) === null) ? `, ${docs.filter((d) => docClient(d) === null).length} to choose (yellow)` : ""}
+                      {docs.some((d) => docClient(d) !== null && !chosen.has(docClient(d) as string)) ? `. Documents of clients that aren't ticked above aren't uploaded` : ""}.
+                    </p>
+                    <DocumentRows
+                      docs={docs.map((d) => ({ ...d, client: docClient(d) }))}
+                      files={docFiles}
+                      clients={targets.map((t) => ({ key: t.key, name: t.name }))}
+                      disabled={Boolean(progress || docProgress)}
+                      onChange={(id, patch) => setDocs((list) => list.map((d) => (d.id === id ? { ...d, ...patch } : d)))}
+                      onRemove={(id) => setDocs((list) => list.filter((d) => d.id !== id))}
+                    />
+                  </>
+                ) : null}
+              </section>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
                 <span className="text-[13px] text-muted" aria-live="polite">
-                  {progress ? `Saving: ${progress.done} of ${progress.total} clients. Keep this page open.` : "Nothing is sent to clients. Work goes to each client's account owner (or to you, when there is none)."}
+                  {docProgress ? `Uploading documents: ${docProgress.done} of ${docProgress.total}. Keep this page open.` : progress ? `Saving: ${progress.done} of ${progress.total} clients. Keep this page open.` : "Nothing is sent to clients. Work goes to each client's account owner (or to you, when there is none)."}
                 </span>
                 <Button type="button" disabled={pending || chosen.size === 0} onClick={() => start(async () => { setError(null); await run(candidates.filter((c) => chosen.has(c.key))); })}>
-                  {progress ? "Importing…" : `Import ${chosen.size} ${chosen.size === 1 ? "client" : "clients"}`}
+                  {progress || docProgress ? "Importing…" : `Import ${chosen.size} ${chosen.size === 1 ? "client" : "clients"}${docsToSend.length ? ` and ${docsToSend.length} ${docsToSend.length === 1 ? "document" : "documents"}` : ""}`}
                 </Button>
               </div>
             </>
