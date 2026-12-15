@@ -47,14 +47,21 @@ export function DropZone({ onFiles, disabled = false, hint }: { onFiles: (files:
   const [over, setOver] = useState(false);
   const filesInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    // not in React's list of attributes: set it on the element itself
-    if (folderInput.current) folderInput.current.webkitdirectory = true;
-  }, []);
   const fromInput = (input: HTMLInputElement) => {
-    onFiles([...(input.files ?? [])].map((f) => picked(f, f.webkitRelativePath || f.name)));
+    if (!input.files?.length) return;
+    onFiles([...input.files].map((f) => picked(f, f.webkitRelativePath || f.name)));
     input.value = "";
   };
+  // once, when the page is ready
+  const ready = useRef(false);
+  useEffect(() => {
+    if (ready.current) return;
+    ready.current = true;
+    // not in React's list of attributes: set it on the element itself
+    if (folderInput.current) folderInput.current.webkitdirectory = true;
+    // files picked while the page was still loading: nobody was listening yet, so take them now
+    for (const input of [filesInput.current, folderInput.current]) if (input) fromInput(input);
+  });
   return (
     <div
       data-testid="drop-documents"
@@ -82,8 +89,9 @@ export function DropZone({ onFiles, disabled = false, hint }: { onFiles: (files:
         <Button type="button" variant="secondary" disabled={disabled} onClick={() => filesInput.current?.click()}>Choose files</Button>
         <Button type="button" variant="ghost" disabled={disabled} onClick={() => folderInput.current?.click()}>Choose a folder</Button>
       </div>
-      <input ref={filesInput} type="file" multiple className="sr-only" aria-label="Documents to upload" onChange={(e) => fromInput(e.currentTarget)} />
-      <input ref={folderInput} type="file" multiple className="sr-only" aria-label="A folder of documents" onChange={(e) => fromInput(e.currentTarget)} />
+      {/* hidden from screen readers too: the two buttons above open them */}
+      <input ref={filesInput} type="file" multiple hidden aria-hidden tabIndex={-1} data-testid="drop-files" onChange={(e) => fromInput(e.currentTarget)} />
+      <input ref={folderInput} type="file" multiple hidden aria-hidden tabIndex={-1} data-testid="drop-folder" onChange={(e) => fromInput(e.currentTarget)} />
     </div>
   );
 }

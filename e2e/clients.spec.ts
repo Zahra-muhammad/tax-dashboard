@@ -285,7 +285,7 @@ test("import with documents: each dropped file goes to its client and ticks its 
   // filled in by itself: the clients show without pressing anything else
   await expect(page.getByText("New: 1")).toBeVisible({ timeout: 30_000 });
 
-  await page.getByLabel("Documents to upload").setInputFiles([
+  await page.getByTestId("drop-files").setInputFiles([
     { name: `${name} - Trade Licence.pdf`, mimeType: "application/pdf", buffer: TINY_PDF },
     { name: "scan_0001.pdf", mimeType: "application/pdf", buffer: TINY_PDF },
   ]);
@@ -307,7 +307,7 @@ test("a client's Documents tab takes several documents at once", async ({ page }
   const client = await createTestClient("Drop Docs LLC", { trade_license_expiry: "2030-06-30" });
   await logIn(page, "staff1");
   await page.goto(`/clients/${client.id}?tab=documents`);
-  await page.getByLabel("Documents to upload").setInputFiles([
+  await page.getByTestId("drop-files").setInputFiles([
     { name: "Passport of owner.pdf", mimeType: "application/pdf", buffer: TINY_PDF },
     { name: "Trade Licence 2030.pdf", mimeType: "application/pdf", buffer: TINY_PDF },
   ]);
