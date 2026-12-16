@@ -33,7 +33,7 @@ Open the client, press “Log contact”, choose how (call, WhatsApp, meeting), 
 Open the client and press “Show full numbers (logged)” next to the masked number. The app keeps a record of who looked and when.
 
 ## How to upload several documents at once
-Open the client, go to the Documents tab, and under “Upload documents” drag in the files or a whole folder, or press “Choose files”. Check what each one is (it is read from the file name) and its expiry date, then press Upload. Each document ticks the checklist line it answers.
+Open the client, go to the Documents tab, and under “Upload documents” drag in the files or a whole folder, or press “Choose files”. Check what each one is (it is read from the file name) and its expiry date (read from inside PDFs; type it in for a scan or a photo), then press Upload. Each document ticks the checklist line it answers.
 
 ## How to archive a client
 Only the Head of department and the Admin can do this. Open the client and press “Archive client” at the bottom of the details. The record and its history stay.

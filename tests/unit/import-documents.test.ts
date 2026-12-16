@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clientForPath, guessDocuments, isJunkFile, nameWords } from "@/lib/import/documents";
+import { clientForPath, expiryFromText, guessDocuments, isJunkFile, nameWords, typedExpiry, updateDocument } from "@/lib/import/documents";
 
 const clients = [
   { key: "sunrise", name: "Demo Sunrise Bakery LLC", licenceExpiry: "2027-10-31" },
@@ -46,9 +46,9 @@ describe("first guesses for dropped files", () => {
 
   it("the client, the type from the name, and the licence's expiry from the client's details", () => {
     expect(guessDocuments(files, clients)).toEqual([
-      { id: "1", path: files[0]?.path, name: files[0]?.name, client: "sunrise", type: "Trade License", expiry: "2027-10-31" },
-      { id: "2", path: files[1]?.path, name: files[1]?.name, client: "sunrise", type: "Passport", expiry: null },
-      { id: "3", path: files[2]?.path, name: files[2]?.name, client: null, type: "Other", expiry: null },
+      { id: "1", path: files[0]?.path, name: files[0]?.name, client: "sunrise", type: "Trade License", expiry: "2027-10-31", expiryFrom: "client", fileExpiry: null },
+      { id: "2", path: files[1]?.path, name: files[1]?.name, client: "sunrise", type: "Passport", expiry: null, expiryFrom: null, fileExpiry: null },
+      { id: "3", path: files[2]?.path, name: files[2]?.name, client: null, type: "Other", expiry: null, expiryFrom: null, fileExpiry: null },
     ]);
   });
 
@@ -64,5 +64,51 @@ describe("first guesses for dropped files", () => {
   it("skips system files and Office's temporary copies", () => {
     expect(["Thumbs.db", "desktop.ini", ".DS_Store", "~$draft.docx"].every(isJunkFile)).toBe(true);
     expect(isJunkFile("Trade Licence.pdf")).toBe(false);
+  });
+});
+
+describe("the expiry date printed in a document", () => {
+  it("the date after Expires / Expiry date / Valid until, day first", () => {
+    expect(expiryFromText("Trade Licence\nLicence no. DED-900104\nIssued: 01/11/2026   Expires: 31/10/2027", "Trade License")).toBe("2027-10-31");
+    expect(expiryFromText("Name: Lina Farouk\nPassport no. X0000104\nExpires: 20/05/2031", "Passport")).toBe("2031-05-20");
+    expect(expiryFromText("Issue Date 02/03/2023 Expiry Date 02/03/2028", "Emirates ID")).toBe("2028-03-02");
+    expect(expiryFromText("Date of expiry: 11 February 2030", "Passport")).toBe("2030-02-11");
+    expect(expiryFromText("This licence is valid until 31st Dec 2027.", "Trade License")).toBe("2027-12-31");
+    expect(expiryFromText("EXPIRY DATE: 2028-07-01", "Emirates ID")).toBe("2028-07-01");
+  });
+
+  it("a lease's end date from its term", () => {
+    expect(expiryFromText("Premises: Shop 7\nTerm: 01/11/2026 to 31/10/2027", "Lease Agreement / Ejari")).toBe("2027-10-31");
+  });
+
+  it("never guesses: no label, a document that doesn't expire, or a statement's period", () => {
+    expect(expiryFromText("Issued: 01/11/2026", "Trade License")).toBeNull();
+    expect(expiryFromText("Period: 01/07/2026 to 30/09/2026", "Bank Statement")).toBeNull();
+    expect(expiryFromText("Period: 01/07/2026 to 30/09/2026", "Passport")).toBeNull();
+    expect(expiryFromText("Expires: 31/02/2027", "Passport")).toBeNull(); // no such day
+    expect(expiryFromText("", "Passport")).toBeNull();
+  });
+});
+
+describe("changing a dropped document", () => {
+  const row = guessDocuments([{ id: "1", path: "Noor FZE passport.pdf", name: "Noor FZE passport.pdf" }], clients)[0];
+  if (!row) throw new Error("no row");
+
+  it("the file's own date wins over the client's licence, and follows the type", () => {
+    const read = updateDocument(row, { fileExpiry: "2030-02-11" }, null);
+    expect([read.expiry, read.expiryFrom]).toEqual(["2030-02-11", "file"]);
+    // now called a bank statement: statements don't expire
+    expect(updateDocument(read, { type: "Bank Statement" }, null).expiry).toBeNull();
+    // a trade licence with no date in the file: the client's licence expiry
+    const licence = updateDocument({ ...row, fileExpiry: null }, { type: "Trade License" }, "2027-01-31");
+    expect([licence.expiry, licence.expiryFrom]).toEqual(["2027-01-31", "client"]);
+  });
+
+  it("a date somebody typed is never replaced", () => {
+    const typed = typedExpiry(row, "2029-09-09");
+    expect(updateDocument(typed, { fileExpiry: "2030-02-11" }, "2027-01-31").expiry).toBe("2029-09-09");
+    expect(updateDocument(typed, { type: "Trade License" }, "2027-01-31").expiry).toBe("2029-09-09");
+    // cleared by hand: the automatic dates come back
+    expect(updateDocument(typedExpiry(typed, null), { fileExpiry: "2030-02-11" }, null).expiry).toBe("2030-02-11");
   });
 });

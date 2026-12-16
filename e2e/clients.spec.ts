@@ -1,5 +1,6 @@
 /** Phase 2: clients. Needs .env.local and `npm run seed`. */
 import { expect, test } from "@playwright/test";
+import { jsPDF } from "jspdf";
 import * as XLSX from "xlsx";
 import { fakeTrn, logIn, supabaseConfigured, TINY_PDF } from "./helpers";
 import { createTestClient, testAdmin, testName } from "./test-data";
@@ -307,11 +308,17 @@ test("a client's Documents tab takes several documents at once", async ({ page }
   const client = await createTestClient("Drop Docs LLC", { trade_license_expiry: "2030-06-30" });
   await logIn(page, "staff1");
   await page.goto(`/clients/${client.id}?tab=documents`);
+  // a passport with its expiry printed on it, as a real PDF with text
+  const passport = new jsPDF();
+  passport.text(["Passport", "Name: Test Owner", "Expires: 20/05/2031"], 20, 20);
   await page.getByTestId("drop-files").setInputFiles([
-    { name: "Passport of owner.pdf", mimeType: "application/pdf", buffer: TINY_PDF },
+    { name: "Passport of owner.pdf", mimeType: "application/pdf", buffer: Buffer.from(passport.output("arraybuffer")) },
     { name: "Trade Licence 2030.pdf", mimeType: "application/pdf", buffer: TINY_PDF },
   ]);
   await expect(page.getByLabel("Type of Passport of owner.pdf")).toHaveValue("Passport");
+  // the date is read from inside the PDF
+  await expect(page.getByLabel("Expiry of Passport of owner.pdf")).toHaveValue("2031-05-20", { timeout: 15_000 });
+  await expect(page.getByText("Read from the file")).toBeVisible();
   await expect(page.getByLabel("Type of Trade Licence 2030.pdf")).toHaveValue("Trade License");
   // a trade licence's expiry comes from the client's details
   await expect(page.getByLabel("Expiry of Trade Licence 2030.pdf")).toHaveValue("2030-06-30");
@@ -319,7 +326,7 @@ test("a client's Documents tab takes several documents at once", async ({ page }
   await expect(page.getByText(/2 documents uploaded\./)).toBeVisible({ timeout: 60_000 });
   const { data: docs } = await testAdmin().from("client_documents").select("doc_type, expiry_date").eq("client_id", client.id).order("doc_type");
   expect(docs).toEqual([
-    { doc_type: "Passport", expiry_date: null },
+    { doc_type: "Passport", expiry_date: "2031-05-20" },
     { doc_type: "Trade License", expiry_date: "2030-06-30" },
   ]);
 });

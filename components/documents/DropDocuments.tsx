@@ -6,7 +6,9 @@ import { Input, Select } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icons";
 import { DOC_TYPES } from "@/lib/clients/schema";
 import { documentProblem } from "@/lib/documents";
-import type { DroppedDocument } from "@/lib/import/documents";
+import { EXPIRING_TYPES, typedExpiry, updateDocument, type DroppedDocument } from "@/lib/import/documents";
+import { dubaiToday, formatDate, isIsoDate } from "@/lib/tax-rules/dates";
+import { readExpiryDates } from "./read-dates";
 
 export interface PickedFile {
   id: string;
@@ -96,6 +98,54 @@ export function DropZone({ onFiles, disabled = false, hint }: { onFiles: (files:
   );
 }
 
+export type DocumentChange = Partial<Pick<DroppedDocument, "type" | "client" | "expiry">>;
+
+/**
+ * The dropped documents of a page: their files, first guesses, and the expiry dates read from the
+ * PDFs (in the background, after the drop). `guess` turns new files into rows; `licenceFor` is a
+ * client's trade licence expiry, used when the file itself has no date.
+ */
+export function useDroppedDocuments(guess: (files: PickedFile[]) => DroppedDocument[], licenceFor: (client: string | null) => string | null) {
+  // the files themselves never change once dropped; the rows (state) are what the page shows
+  const [files] = useState(() => new Map<string, File>());
+  const [docs, setDocs] = useState<DroppedDocument[]>([]);
+  const [reading, setReading] = useState(0);
+  const read = useRef(new Set<string>());
+
+  function readDates(list: DroppedDocument[]) {
+    const todo = list.filter((d) => EXPIRING_TYPES.includes(d.type) && !read.current.has(d.id));
+    if (todo.length === 0) return;
+    for (const d of todo) read.current.add(d.id);
+    setReading((n) => n + 1);
+    void readExpiryDates(todo, files)
+      .then((found) => setDocs((all) => all.map((d) => (found.has(d.id) ? updateDocument(d, { fileExpiry: found.get(d.id) ?? null }, licenceFor(d.client)) : d))))
+      .finally(() => setReading((n) => n - 1));
+  }
+
+  return {
+    docs,
+    files,
+    reading: reading > 0,
+    add(picked: PickedFile[]) {
+      for (const p of picked) files.set(p.id, p.file);
+      const fresh = guess(picked);
+      setDocs((all) => [...all, ...fresh]);
+      readDates(fresh);
+    },
+    change(id: string, patch: DocumentChange) {
+      const doc = docs.find((d) => d.id === id);
+      if (!doc) return;
+      const next = "expiry" in patch ? typedExpiry(doc, patch.expiry ?? null) : updateDocument(doc, patch, licenceFor(patch.client ?? doc.client));
+      setDocs((all) => all.map((d) => (d.id === id ? next : d)));
+      // now a passport (say): read its date, if it wasn't read before
+      if (patch.type) readDates([next]);
+    },
+    remove(ids: string[]) {
+      setDocs((all) => all.filter((d) => !ids.includes(d.id)));
+    },
+  };
+}
+
 /** Why a dropped file can't be uploaded (its kind or size), or null. */
 export function fileProblem(file: File): string | null {
   return documentProblem(file);
@@ -112,14 +162,18 @@ export function DocumentRows({
   onChange,
   onRemove,
   disabled = false,
+  reading = false,
 }: {
   docs: DroppedDocument[];
   files: Map<string, File>;
   clients?: { key: string; name: string }[];
-  onChange: (id: string, patch: Partial<DroppedDocument>) => void;
+  onChange: (id: string, patch: DocumentChange) => void;
   onRemove: (id: string) => void;
   disabled?: boolean;
+  /** dates are still being read from the files */
+  reading?: boolean;
 }) {
+  const today = dubaiToday();
   return (
     <ul className="divide-y divide-line rounded-[12px] border border-line" aria-label="Documents ready to upload">
       {docs.map((d) => {
@@ -147,7 +201,10 @@ export function DocumentRows({
             <Select className="h-9" aria-label={`Type of ${d.name}`} value={d.type} disabled={disabled} onChange={(e) => onChange(d.id, { type: e.target.value as DroppedDocument["type"] })}>
               {DOC_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </Select>
-            <Input className="h-9" type="date" aria-label={`Expiry of ${d.name}`} title="Expiry date (if it has one)" value={d.expiry ?? ""} disabled={disabled} onChange={(e) => onChange(d.id, { expiry: e.target.value || null })} />
+            <div className="min-w-0">
+              <Input className="h-9" type="date" aria-label={`Expiry of ${d.name}`} title="Expiry date (if it has one)" value={d.expiry ?? ""} disabled={disabled} onChange={(e) => onChange(d.id, { expiry: e.target.value || null })} />
+              <ExpiryNote doc={d} today={today} reading={reading} />
+            </div>
             <button type="button" className="justify-self-end rounded-[8px] px-2 py-1 text-[12px] text-muted hover:bg-hover hover:text-ink" disabled={disabled} onClick={() => onRemove(d.id)}>
               Remove<span className="sr-only"> {d.name}</span>
             </button>
@@ -156,4 +213,14 @@ export function DocumentRows({
       })}
     </ul>
   );
+}
+
+/** Under the date: where it came from, that it has expired, or that the file had none. */
+function ExpiryNote({ doc, today, reading }: { doc: DroppedDocument; today: string; reading: boolean }) {
+  const note = (text: string, tone = "text-faint") => <p className={cx("mt-0.5 text-[11.5px]", tone)}>{text}</p>;
+  if (doc.expiry && doc.expiry < today) return note(`Expired on ${isIsoDate(doc.expiry) ? formatDate(doc.expiry) : doc.expiry}: it won't tick the checklist`, "text-red-text");
+  if (doc.expiryFrom === "file") return note("Read from the file");
+  if (doc.expiryFrom === "client") return note("From the client's details");
+  if (!doc.expiry && EXPIRING_TYPES.includes(doc.type)) return note(reading ? "Reading the date…" : "Not found in the file: type it in");
+  return null;
 }

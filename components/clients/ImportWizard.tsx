@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { analyzeWorkbookAction, existingClientsAction, finishImportAction, importPartAction, type ImportPartResult } from "@/app/(app)/clients/import/actions";
-import { DocumentRows, DropZone, type PickedFile } from "@/components/documents/DropDocuments";
+import { DocumentRows, DropZone, useDroppedDocuments } from "@/components/documents/DropDocuments";
 import { uploadDocument } from "@/components/documents/upload";
 import { Button, ButtonLink, Card, CardHeader, cx, Pill, type PillTone } from "@/components/ui/basics";
 import { FormMessage, Input, Select } from "@/components/ui/form";
@@ -91,9 +91,6 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<ImportPartResult | null>(null);
-  // documents dropped with the file: each goes to its client right after the client is saved
-  const [docFiles, setDocFiles] = useState<Map<string, File>>(new Map());
-  const [docs, setDocs] = useState<DroppedDocument[]>([]);
   const [docProgress, setDocProgress] = useState<{ done: number; total: number } | null>(null);
   const [docResult, setDocResult] = useState<{ uploaded: number; ticked: number; failed: { name: string; error: string }[] } | null>(null);
 
@@ -114,16 +111,18 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
     () => (candidates ?? []).filter((c) => c.status !== "duplicate" && c.status !== "invalid").map((c) => ({ key: c.key, name: c.client.legal_name, licenceExpiry: c.client.trade_license_expiry })),
     [candidates],
   );
+  // documents dropped with the file: each goes to its client right after the client is saved
+  const dropped = useDroppedDocuments(
+    (picked) => guessDocuments(picked.map((f) => ({ id: f.id, path: f.path, name: f.file.name })), targets),
+    (key) => targets.find((t) => t.key === key)?.licenceExpiry ?? null,
+  );
+  const { docs, files: docFiles } = dropped;
   const docClient = (d: DroppedDocument) => (d.client && targets.some((t) => t.key === d.client) ? d.client : null);
   const uploadable = (d: DroppedDocument) => {
     const file = docFiles.get(d.id);
     return file !== undefined && documentProblem(file) === null;
   };
   const docsToSend = docs.filter((d) => uploadable(d) && docClient(d) !== null && chosen.has(docClient(d) as string));
-  function addDocs(files: PickedFile[]) {
-    setDocFiles((m) => new Map([...m, ...files.map((f) => [f.id, f.file] as const)]));
-    setDocs((list) => [...list, ...guessDocuments(files.map((f) => ({ id: f.id, path: f.path, name: f.file.name })), targets)]);
-  }
 
   const sheet = sheets?.[open];
   const choice = choices[open];
@@ -460,9 +459,9 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
                   <p className="text-[12.5px] text-muted">Trade licences, IDs, certificates… They go to each client as it is saved, and tick its checklist.</p>
                 </div>
                 <DropZone
-                  onFiles={addDocs}
+                  onFiles={dropped.add}
                   disabled={Boolean(progress || docProgress)}
-                  hint="Each file goes to the client whose name is on its folder or in its file name (e.g. “Sunrise Bakery – Trade Licence.pdf”). What it is comes from its name too. Check them below before importing."
+                  hint="Each file goes to the client whose name is on its folder or in its file name (e.g. “Sunrise Bakery – Trade Licence.pdf”). What it is comes from its name, and the expiry date is read from inside PDFs (not from scans or photos). Check them below before importing."
                 />
                 {docs.length > 0 ? (
                   <>
@@ -476,8 +475,9 @@ export function ImportWizard({ ctx, staff }: { ctx: PlanContext; staff: { value:
                       files={docFiles}
                       clients={targets.map((t) => ({ key: t.key, name: t.name }))}
                       disabled={Boolean(progress || docProgress)}
-                      onChange={(id, patch) => setDocs((list) => list.map((d) => (d.id === id ? { ...d, ...patch } : d)))}
-                      onRemove={(id) => setDocs((list) => list.filter((d) => d.id !== id))}
+                      reading={dropped.reading}
+                      onChange={dropped.change}
+                      onRemove={(id) => dropped.remove([id])}
                     />
                   </>
                 ) : null}

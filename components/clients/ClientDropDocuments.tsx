@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { DocumentRows, DropZone, type PickedFile } from "@/components/documents/DropDocuments";
+import { DocumentRows, DropZone, useDroppedDocuments } from "@/components/documents/DropDocuments";
 import { uploadDocument } from "@/components/documents/upload";
 import { Button } from "@/components/ui/basics";
 import { FormMessage } from "@/components/ui/form";
@@ -15,8 +15,11 @@ import { guessDocuments, type DroppedDocument } from "@/lib/import/documents";
  */
 export function ClientDropDocuments({ clientId, licenceExpiry }: { clientId: string; licenceExpiry: string | null }) {
   const router = useRouter();
-  const [files, setFiles] = useState<Map<string, File>>(new Map());
-  const [docs, setDocs] = useState<DroppedDocument[]>([]);
+  const dropped = useDroppedDocuments(
+    (picked) => guessDocuments(picked.map((p) => ({ id: p.id, path: p.path, name: p.file.name })), null, { key: clientId, name: "", licenceExpiry }),
+    () => licenceExpiry,
+  );
+  const { docs, files } = dropped;
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
@@ -26,11 +29,6 @@ export function ClientDropDocuments({ clientId, licenceExpiry }: { clientId: str
   };
   const ready = docs.filter(ok);
 
-  function add(picked: PickedFile[]) {
-    setMessage(null);
-    setFiles((m) => new Map([...m, ...picked.map((p) => [p.id, p.file] as const)]));
-    setDocs((list) => [...list, ...guessDocuments(picked.map((p) => ({ id: p.id, path: p.path, name: p.file.name })), null, { key: clientId, name: "", licenceExpiry })]);
-  }
 
   async function upload() {
     const todo = [...ready];
@@ -55,7 +53,7 @@ export function ClientDropDocuments({ clientId, licenceExpiry }: { clientId: str
     );
     setProgress(null);
     // the uploaded ones leave the list; any that failed stay, to try again
-    setDocs((list) => list.filter((d) => !sent.includes(d.id)));
+    dropped.remove(sent);
     setMessage({
       tone: failed.length ? "error" : "success",
       text:
@@ -69,15 +67,23 @@ export function ClientDropDocuments({ clientId, licenceExpiry }: { clientId: str
   return (
     <div className="space-y-3">
       {message ? <FormMessage tone={message.tone}>{message.text}</FormMessage> : null}
-      <DropZone onFiles={add} disabled={progress !== null} hint="What each one is comes from its file name; check it below. They're stored privately and tick the checklist lines they answer." />
+      <DropZone
+        onFiles={(picked) => {
+          setMessage(null);
+          dropped.add(picked);
+        }}
+        disabled={progress !== null}
+        hint="What each one is comes from its file name, and the expiry date is read from inside PDFs (not from scans or photos): check them below. They're stored privately and tick the checklist lines they answer."
+      />
       {docs.length > 0 ? (
         <>
           <DocumentRows
             docs={docs}
             files={files}
             disabled={progress !== null}
-            onChange={(id, patch) => setDocs((list) => list.map((d) => (d.id === id ? { ...d, ...patch } : d)))}
-            onRemove={(id) => setDocs((list) => list.filter((d) => d.id !== id))}
+            reading={dropped.reading}
+            onChange={dropped.change}
+            onRemove={(id) => dropped.remove([id])}
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[12.5px] text-muted" aria-live="polite">{progress ? `Uploading: ${progress.done} of ${progress.total}. Keep this page open.` : ""}</span>

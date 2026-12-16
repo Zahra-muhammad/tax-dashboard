@@ -11,7 +11,7 @@ Brings in many clients from one Excel file, with their services and open work. Y
 4. Under “What goes where” you see where each column goes. Press “Change” only if one is wrong. You choose once per column, never once per company.
 5. Columns the app has no box for (for example Emirate or Industry) are kept in each client's notes, with their heading.
 6. Only words the app can't read are asked about (they are yellow), for example a staff name that has no login. Leave them empty if you're not sure.
-7. Optional: under “Documents (optional)” drag in the clients' documents, files or whole folders, or press “Choose files” or “Choose a folder”. Each file goes to the client whose name is on its folder or in its file name, and what it is comes from its name. A file with no client is yellow: choose its client. Press “Remove” for a file you don't want.
+7. Optional: under “Documents (optional)” drag in the clients' documents, files or whole folders, or press “Choose files” or “Choose a folder”. Each file goes to the client whose name is on its folder or in its file name, and what it is comes from its name. The expiry date is read from inside PDFs (a scan or a photo has no text to read: type its date in). A file with no client is yellow: choose its client. Press “Remove” for a file you don't want.
 8. Choose the clients and import them. The documents are uploaded right after their client is saved, and they tick the checklist lines they answer. After a change, press “Preview” again.
 
 ## How to fix clients that were not imported
