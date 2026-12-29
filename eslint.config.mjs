@@ -14,7 +14,10 @@ const eslintConfig = defineConfig([
   },
   globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "coverage/**", "playwright-report/**", "test-results/**",
     // The calculator's original source, kept only for porting in Phase 8. It has its own tooling.
-    "calculator/**", "uae-ct-calculator-FIXED (6)/**"]),
+    "calculator/**", "uae-ct-calculator-FIXED (6)/**",
+    // The approved proposal's own build script (the design's source of truth), kept unchanged
+    // for comparison; the app's version is lib/proposals/document/build-pptx.ts.
+    "proposal-template/reference/**"]),
 ]);
 
 export default eslintConfig;

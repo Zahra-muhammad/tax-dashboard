@@ -22,6 +22,16 @@ const proposal: FullProposal = {
   total_fils: 1_155_000,
   body_overrides: {},
   needs_approval: false,
+  letter_ref: null,
+  letter_date: null,
+  licence_authority: null,
+  licence_no: null,
+  business_activities: null,
+  tax_year: null,
+  payment_terms_text: null,
+  timeline: null,
+  signatory_name: null,
+  signatory_title: null,
   sent_at: null,
   accepted_at: null,
   rejected_at: null,
@@ -30,7 +40,7 @@ const proposal: FullProposal = {
   renewed_from_id: null,
   created_by: null,
   created_at: "2026-11-22T08:00:00Z",
-  client: { legal_name: "Al Noor Trading LLC", ct_trn: "101200000000001", vat_trn: null, address: "Dubai", financial_year_end_month: 12, financial_year_end_day: 31, vat_tax_period: "quarterly", vat_period_start_month: 1 },
+  client: { legal_name: "Al Noor Trading LLC", trade_license_no: null, ct_trn: "101200000000001", vat_trn: null, address: "Dubai", financial_year_end_month: 12, financial_year_end_day: 31, vat_tax_period: "quarterly", vat_period_start_month: 1 },
   lines: [
     { id: "l1", service_id: "s1", description: "Corporate Tax return", quantity: 1, unit_fee_fils: 500_000, line_total_fils: 500_000, sort_order: 0, service: { code: "CT-1.4", name: "Corporate Tax Return Preparation & Filing", short_name: "CT Return", tax: "CT", scope_text: null, assumptions_text: null, exclusions_text: null, recurrence_frequency: "yearly" } },
     { id: "l2", service_id: "s2", description: "Quarterly VAT returns", quantity: 4, unit_fee_fils: 150_000, line_total_fils: 600_000, sort_order: 1, service: { code: "VAT-2.4", name: "VAT Return Preparation & Filing", short_name: "VAT Return", tax: "VAT", scope_text: null, assumptions_text: null, exclusions_text: null, recurrence_frequency: "per_vat_period" } },
@@ -38,6 +48,7 @@ const proposal: FullProposal = {
   checklists: { s1: ["Audited Financial Statements"], s2: ["Sales invoices", "Purchase invoices"] },
   wording: defaultWording("Al Noor Trading LLC", "on_submission", []),
   company: { name: "FinApt Group", address: "Dubai, UAE", trn: null, email: null, phone: null },
+  signatoryDefaults: { name: null, title: null },
 };
 
 describe("proposal PDF", () => {

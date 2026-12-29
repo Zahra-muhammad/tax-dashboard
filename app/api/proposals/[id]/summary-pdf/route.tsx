@@ -7,8 +7,11 @@ import { ProposalPdf } from "@/lib/pdf/ProposalPdf";
 import { createClient } from "@/lib/supabase/server";
 import { dubaiToday, formatDate } from "@/lib/tax-rules/dates";
 
-/** Preview / download the proposal PDF (A4, with page numbers). */
-export async function GET(_request: NextRequest, { params }: RouteContext<"/api/proposals/[id]/pdf">) {
+/**
+ * Preview the proposal as the A4 summary PDF (with page numbers). CT return filing proposals
+ * download in the approved design instead: ../pdf and ../pptx.
+ */
+export async function GET(_request: NextRequest, { params }: RouteContext<"/api/proposals/[id]/summary-pdf">) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) return new NextResponse("Not found", { status: 404 });
   const supabase = await createClient();

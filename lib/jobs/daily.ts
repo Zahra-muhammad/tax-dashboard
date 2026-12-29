@@ -300,7 +300,10 @@ const renewalsJob: JobFn = async (sql, ctx, runDate, opts) => {
       dedupeKey: `renewal_email:licence:${c.id}:${c.trade_license_expiry}`,
       vars: { item: "trade licence", expiry_date: formatDate(isoDate(c.trade_license_expiry)) },
     });
-    if (c.owner_id) await notify(sql, c.owner_id, "licence_renewal", `Trade licence expiring: ${c.legal_name}`, formatDate(isoDate(c.trade_license_expiry)), `/clients/${c.id}`);
+    // the account owner; a client with no owner: the Head of department, so the renewal isn't missed
+    for (const who of c.owner_id ? [c.owner_id] : ctx.heads) {
+      await notify(sql, who, "licence_renewal", `Trade licence expiring: ${c.legal_name}`, formatDate(isoDate(c.trade_license_expiry)), `/clients/${c.id}`);
+    }
     out.licence_reminders += 1;
   }
   const retainers = await sql.query<{ id: string; ref_no: string; client_id: string; created_by: string | null; valid_until: string }>(

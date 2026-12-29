@@ -26,6 +26,8 @@ export const SETTING_KINDS: Record<string, SettingKind> = {
   invoice_payment_days: "int",
   min_fee_for_approval_fils: "fils",
   proposal_validity_days: "int",
+  proposal_signatory_name: "text",
+  proposal_signatory_title: "text",
   // idle_logout_hours is not editable: the brief fixes the idle logout at 8 hours (lib/supabase/proxy.ts)
   signed_url_seconds: "int",
   login_max_attempts: "int",

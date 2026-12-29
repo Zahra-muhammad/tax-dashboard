@@ -15,6 +15,9 @@ Build a proposal, send it to the client and follow the answer. When the client a
 ## How to send a proposal to the client
 Open the proposal, check it with “Preview PDF”, and press “Send to client”. If a fee is below the minimum, press “Send for approval” first: the Head of department must approve it.
 
+## How to download a CT return filing proposal as a PDF or PowerPoint
+A proposal whose only service is the Corporate Tax return filing uses FinApt's approved design. Its wording is fixed, so there is no “Wording” box. Instead, fill in the yellow boxes under “Document details” (for example the licence authority and the business activities) and press “Save document details”. Then press “Download PDF” or “Download PowerPoint”. “Send to client” emails the same PDF, and after that the details are locked.
+
 ## How to approve a proposal
 Only the Head of department and the Admin can do this. Open Team, look at the list that waits for approval, open the proposal and press “Approve”.
 

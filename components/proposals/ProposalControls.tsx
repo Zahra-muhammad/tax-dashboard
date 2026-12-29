@@ -11,7 +11,7 @@ import {
   sendToClientAction,
   type ProposalState,
 } from "@/app/(app)/proposals/actions";
-import { Button, ButtonLink } from "@/components/ui/basics";
+import { Button, ButtonLink, buttonClass } from "@/components/ui/basics";
 import { Field, FormMessage } from "@/components/ui/form";
 import type { Wording } from "@/lib/proposals/wording";
 
@@ -21,12 +21,15 @@ export function ProposalButtons({
   needsApproval,
   approved,
   isHead,
+  design = null,
 }: {
   id: string;
   status: string;
   needsApproval: boolean;
   approved: boolean;
   isHead: boolean;
+  /** A CT return filing proposal in the approved design: ready = every document detail is filled in. */
+  design?: { ready: boolean } | null;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -42,9 +45,23 @@ export function ProposalButtons({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <a href={`/api/proposals/${id}/pdf`} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-[10px] border border-line-strong bg-card px-3.5 text-[13px] font-medium hover:bg-hover">
-          Preview PDF
-        </a>
+        {design ? (
+          design.ready ? (
+            <>
+              <a href={`/api/proposals/${id}/pdf`} download className={buttonClass("secondary")}>Download PDF</a>
+              <a href={`/api/proposals/${id}/pptx`} download className={buttonClass("secondary")}>Download PowerPoint</a>
+            </>
+          ) : (
+            <>
+              <Button type="button" variant="secondary" disabled title="Fill in the document details first.">Download PDF</Button>
+              <Button type="button" variant="secondary" disabled title="Fill in the document details first.">Download PowerPoint</Button>
+            </>
+          )
+        ) : (
+          <a href={`/api/proposals/${id}/summary-pdf`} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-[10px] border border-line-strong bg-card px-3.5 text-[13px] font-medium hover:bg-hover">
+            Preview PDF
+          </a>
+        )}
         {editable ? <ButtonLink href={`/proposals/${id}/edit`}>Edit services and fees</ButtonLink> : null}
         {status === "draft" && needsApproval && !approved ? (
           <Button type="button" disabled={pending} onClick={() => run(() => sendForApprovalAction(id))}>Send for approval</Button>
@@ -65,6 +82,7 @@ export function ProposalButtons({
           <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => renewProposalAction(id))}>Renew for next year</Button>
         ) : null}
       </div>
+      {design && !design.ready ? <p className="text-[13px] text-muted">Fill in the document details below to download the PDF and the PowerPoint.</p> : null}
       {msg?.error ? <FormMessage tone="error">{msg.error}</FormMessage> : null}
       {msg?.ok && msg.message ? <FormMessage tone="success">{msg.message}</FormMessage> : null}
     </div>

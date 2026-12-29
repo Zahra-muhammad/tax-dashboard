@@ -192,7 +192,7 @@ describe("what the dashboard shows (approved design, docs/design/FinApt_Dashboar
     expect(proposal?.heading).toMatch(/^Proposal FA-TAX-\d{4}-\d{4} · /);
 
     const expiring = dash.slip.find((s) => s.kind === "expiring" && s.badge === "Licence");
-    if (expiring && !expiring.title.includes("expired")) expect(["blue", "red"]).toContain(expiring.tone);
+    if (expiring) expect(expiring.tone).toBe(expiring.title.includes("expired") ? "red" : "amber");
   });
 
   it("keeps the penalty at risk on the row", () => {

@@ -8,6 +8,7 @@ import { uploadDocument } from "@/components/documents/upload";
 import { Button, cx } from "@/components/ui/basics";
 import { Field, FormMessage, Input, Select } from "@/components/ui/form";
 import { Icon } from "@/components/ui/icons";
+import { markAnswered, need } from "@/components/ui/needs-answer";
 import type { PlanContext } from "@/lib/clients/plan";
 import {
   clientFormSchema,
@@ -69,23 +70,6 @@ const TABS = [
 
 const aed = (fils: number | null | undefined) => (fils == null ? "" : String(fils / 100));
 const str = (v: string | number | null | undefined) => (v == null ? "" : String(v));
-
-/**
- * Yellow boxes (brief §2): a field that still needs an answer from staff is yellow
- * until it is answered. The form's onInput/onChange keeps data-empty up to date;
- * the colour itself is one CSS rule in app/globals.css.
- */
-type NeedsAnswer = { "data-needs-answer": ""; "data-empty": "true" | "false" };
-const need = (initialValue: unknown): NeedsAnswer => ({
-  "data-needs-answer": "",
-  "data-empty": initialValue === null || initialValue === undefined || String(initialValue).trim() === "" ? "true" : "false",
-});
-function markAnswered(e: { target: EventTarget | null }) {
-  const el = e.target;
-  if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) return;
-  if (!el.hasAttribute("data-needs-answer")) return;
-  el.dataset.empty = el.value.trim() === "" ? "true" : "false";
-}
 
 type FieldErrors = Record<string, string[] | undefined>;
 

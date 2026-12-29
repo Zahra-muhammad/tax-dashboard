@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { DocumentDetailsForm, DocumentDetailsView, type DocumentDetailsValues } from "@/components/proposals/DocumentDetails";
 import { ProposalButtons, WordingForm } from "@/components/proposals/ProposalControls";
 import { Card, CardHeader, Pill } from "@/components/ui/basics";
 import { FormMessage } from "@/components/ui/form";
@@ -9,9 +10,11 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { loadFullProposal } from "@/lib/data/proposals";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { formatAed } from "@/lib/money";
+import { DEFAULT_TIMELINE, isCtFilingProposal, proposalDocData, resolveDocFields } from "@/lib/proposals/document/data";
 import { PAYMENT_TERM_LABELS } from "@/lib/proposals/plan";
 import { PROPOSAL_STATUS } from "@/lib/proposals/status";
 import { createClient } from "@/lib/supabase/server";
+import { dubaiToday } from "@/lib/tax-rules/dates";
 import { formatBasisPoints } from "@/lib/tax-rules/format";
 import { rowsOf } from "@/lib/data/must";
 
@@ -28,6 +31,13 @@ export default async function ProposalPage({ params, searchParams }: PageProps<"
   const { data: needs, error: needsError } = await supabase.rpc("proposal_needs_approval", { p_proposal_id: id });
   if (needsError) throw needsError;
   const status = PROPOSAL_STATUS[p.status] ?? { label: p.status, tone: "grey" as const };
+  const editable = p.status === "draft" || p.status === "pending_approval";
+  // CT return filing proposals use the approved design (PDF + PowerPoint) once it can be filled
+  // in; one sent before the design existed has no details and keeps its earlier PDF
+  const today = dubaiToday();
+  const doc = isCtFilingProposal(p.lines) ? proposalDocData(p, today) : null;
+  const design = doc && (editable || doc.ok) ? { ready: doc.ok, problems: doc.ok ? [] : doc.problems } : null;
+  const docValues = design ? detailsValues(resolveDocFields(p, today)) : null;
   const invoices = p.status === "accepted" ? rowsOf(await supabase.from("invoices").select("id, description, status, total_fils, raise_from").eq("proposal_id", id).is("archived_at", null).order("created_at")) : [];
 
   return (
@@ -48,7 +58,7 @@ export default async function ProposalPage({ params, searchParams }: PageProps<"
       </div>
 
       <Card className="mb-5 p-5">
-        <ProposalButtons id={id} status={p.status} needsApproval={needs === true} approved={p.approved_by !== null} isHead={user.role !== "staff"} />
+        <ProposalButtons id={id} status={p.status} needsApproval={needs === true} approved={p.approved_by !== null} isHead={user.role !== "staff"} design={design ? { ready: design.ready } : null} />
         {needs === true && !p.approved_by && p.status === "draft" ? <p className="mt-3 text-[13px] text-amber-fg">A fee is below the minimum, so the Head of department must approve this proposal before it can be sent.</p> : null}
       </Card>
 
@@ -93,20 +103,53 @@ export default async function ProposalPage({ params, searchParams }: PageProps<"
           ) : null}
         </Card>
 
-        <Card>
-          <CardHeader title="Wording" subtitle={p.status === "draft" || p.status === "pending_approval" ? "Edit any sentence before sending." : "Locked once sent."} />
-          <div className="p-5">
-            {p.status === "draft" || p.status === "pending_approval" ? (
-              <WordingForm id={id} wording={p.wording} services={p.lines.map((l) => ({ code: l.service.code, name: l.service.name }))} />
-            ) : (
-              <div className="space-y-3 text-[13px]">
-                <p>{p.wording.intro}</p>
-                <p className="text-muted">{p.wording.payment_terms}</p>
-              </div>
-            )}
-          </div>
-        </Card>
+        {design && docValues ? (
+          <Card>
+            <CardHeader
+              title="Document details"
+              subtitle={editable ? "What the PDF and the PowerPoint print for this client. The wording itself is fixed." : "Locked once sent: this is what the client received."}
+            />
+            <div className="space-y-4 p-5">
+              {design.problems.length ? (
+                <FormMessage tone="info">
+                  <span className="block font-medium text-ink">Before you can download or send it:</span>
+                  <ul className="mt-1 list-disc pl-5">{design.problems.map((m) => <li key={m}>{m}</li>)}</ul>
+                </FormMessage>
+              ) : null}
+              {editable ? <DocumentDetailsForm id={id} values={docValues} /> : <DocumentDetailsView values={docValues} />}
+            </div>
+          </Card>
+        ) : (
+          <Card>
+            <CardHeader title="Wording" subtitle={editable ? "Edit any sentence before sending." : "Locked once sent."} />
+            <div className="p-5">
+              {editable ? (
+                <WordingForm id={id} wording={p.wording} services={p.lines.map((l) => ({ code: l.service.code, name: l.service.name }))} />
+              ) : (
+                <div className="space-y-3 text-[13px]">
+                  <p>{p.wording.intro}</p>
+                  <p className="text-muted">{p.wording.payment_terms}</p>
+                </div>
+              )}
+            </div>
+          </Card>
+        )}
       </div>
     </>
   );
+}
+
+function detailsValues(f: ReturnType<typeof resolveDocFields>): DocumentDetailsValues {
+  return {
+    letter_date: f.letter_date ?? "",
+    letter_ref: f.letter_ref ?? "",
+    licence_authority: f.licence_authority ?? "",
+    licence_no: f.licence_no ?? "",
+    business_activities: f.business_activities ?? "",
+    tax_year: f.tax_year === null ? "" : String(f.tax_year),
+    payment_terms_text: f.payment_terms_text ?? "",
+    signatory_name: f.signatory_name ?? "",
+    signatory_title: f.signatory_title ?? "",
+    timeline: f.timeline ?? DEFAULT_TIMELINE,
+  };
 }

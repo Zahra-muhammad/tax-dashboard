@@ -407,7 +407,8 @@ export function buildDashboard(input: DashboardInput): Dashboard {
           detail: c.legal_name,
           href: `/clients/${c.id}?tab=documents`,
           urgency: left,
-          tone: left <= 7 ? "red" : "blue",
+          // amber while it is still valid (within the warning days), red once it has expired (user, 26 Dec 2026)
+          tone: left < 0 ? "red" : "amber",
           penalty: null,
           heading: `${c.legal_name} · ${label} ${left < 0 ? "expired" : "expires"} ${short(date)}`,
           sub: `${left < 0 ? `Expired ${-left} days ago` : left === 0 ? "Expires today" : `In ${left} days`} · ask the client for the renewed copy`,

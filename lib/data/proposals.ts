@@ -48,8 +48,20 @@ const proposalSchema = z.object({
   renewed_from_id: z.string().nullable(),
   created_by: z.string().nullable(),
   created_at: z.string(),
+  // the approved CT filing design's own values (lib/proposals/document/data.ts)
+  letter_ref: z.string().nullable(),
+  letter_date: z.string().nullable(),
+  licence_authority: z.string().nullable(),
+  licence_no: z.string().nullable(),
+  business_activities: z.string().nullable(),
+  tax_year: z.number().nullable(),
+  payment_terms_text: z.string().nullable(),
+  timeline: z.unknown(),
+  signatory_name: z.string().nullable(),
+  signatory_title: z.string().nullable(),
   client: z.object({
     legal_name: z.string(),
+    trade_license_no: z.string().nullable(),
     ct_trn: z.string().nullable(),
     vat_trn: z.string().nullable(),
     address: z.string().nullable(),
@@ -65,12 +77,14 @@ export type FullProposal = z.infer<typeof proposalSchema> & {
   checklists: Record<string, string[]>;
   wording: Wording;
   company: { name: string; address: string | null; trn: string | null; email: string | null; phone: string | null };
+  /** Settings → General: who signs a CT filing proposal unless the proposal says otherwise. */
+  signatoryDefaults: { name: string | null; title: string | null };
 };
 
 export async function loadFullProposal(supabase: SupabaseClient, id: string): Promise<FullProposal | null> {
   const { data, error: readError } = await supabase
     .from("proposals")
-    .select("*, client:clients(legal_name, ct_trn, vat_trn, address, financial_year_end_month, financial_year_end_day, vat_tax_period, vat_period_start_month)")
+    .select("*, client:clients(legal_name, trade_license_no, ct_trn, vat_trn, address, financial_year_end_month, financial_year_end_day, vat_tax_period, vat_period_start_month)")
     .eq("id", id)
     .is("archived_at", null)
     .maybeSingle();
@@ -84,7 +98,7 @@ export async function loadFullProposal(supabase: SupabaseClient, id: string): Pr
       .eq("proposal_id", id)
       .is("archived_at", null)
       .order("sort_order"),
-    loadSettings(supabase, ["company_name", "company_address", "company_trn", "company_email", "company_phone"]),
+    loadSettings(supabase, ["company_name", "company_address", "company_trn", "company_email", "company_phone", "proposal_signatory_name", "proposal_signatory_title"]),
   ]);
   const lines = z.array(lineSchema).parse(rowsOf(linesRes));
   const items = lines.length
@@ -104,6 +118,7 @@ export async function loadFullProposal(supabase: SupabaseClient, id: string): Pr
     checklists,
     wording: applyOverrides(base, p.body_overrides),
     company: { name: str("company_name") ?? "FinApt Group", address: str("company_address"), trn: str("company_trn"), email: str("company_email"), phone: str("company_phone") },
+    signatoryDefaults: { name: str("proposal_signatory_name"), title: str("proposal_signatory_title") },
   };
 }
 

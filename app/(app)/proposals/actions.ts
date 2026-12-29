@@ -17,6 +17,16 @@ import { friendlyError, logError } from "@/lib/log-error";
 import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { parseAedToFils } from "@/lib/money";
 import { ProposalPdf } from "@/lib/pdf/ProposalPdf";
+import { buildProposalPdf } from "@/lib/proposals/document/build-pdf";
+import {
+  isCtFilingProposal,
+  proposalDocData,
+  proposalFileBase,
+  timelineSchema,
+  type ProposalDocData,
+  type ProposalDocFields,
+  type ProposalTimeline,
+} from "@/lib/proposals/document/data";
 import { buildAcceptPlan, needsApproval } from "@/lib/proposals/plan";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, dubaiToday, formatDate, isIsoDate } from "@/lib/tax-rules/dates";
@@ -170,18 +180,122 @@ export async function approveProposalAction(id: string): Promise<ProposalState> 
   return { ok: true, message: "Approved. The proposal can now be sent." };
 }
 
-/** "Send to client": the PDF goes with the email (nothing is sent while EMAIL_LIVE is off). */
+const emptyToNull = (v: unknown) => (v === undefined || v === null || (typeof v === "string" && v.trim() === "") ? null : v);
+const docText = (max: number, label: string) => z.preprocess(emptyToNull, z.string().trim().max(max, `${label}: at most ${max} characters.`).nullable());
+const docInt = (min: number, max: number) => z.preprocess(emptyToNull, z.coerce.number().int().min(min).max(max).nullable());
+const timelineRowInput = (n: number) => ({
+  label: docText(60, `Timeline row ${n}`),
+  start: docInt(0, 2),
+  span: docInt(1, 3),
+});
+const docSchema = z.object({
+  id: z.uuid(),
+  letter_ref: docText(60, "Reference no"),
+  letter_date: z.preprocess(emptyToNull, z.string().refine(isIsoDate, "Choose the letter's date.").nullable()),
+  licence_authority: docText(200, "Licence authority"),
+  licence_no: docText(100, "Licence number"),
+  business_activities: docText(1000, "Business activities"),
+  tax_year: z.preprocess(
+    emptyToNull,
+    z.coerce.number().int("The tax year is a year, like 2026.").min(2023, "Corporate Tax started in 2023: the tax year is 2023 or later.").max(2100, "Check the tax year.").nullable(),
+  ),
+  payment_terms_text: docText(100, "Payment terms"),
+  signatory_name: docText(120, "Signatory name"),
+  signatory_title: docText(120, "Signatory title"),
+  timeline_days: docText(20, "Timeline days"),
+  timeline_col_0: docText(20, "Timeline column 1"),
+  timeline_col_1: docText(20, "Timeline column 2"),
+  timeline_col_2: docText(20, "Timeline column 3"),
+  ...Object.fromEntries(
+    [0, 1, 2].flatMap((r) => Object.entries(timelineRowInput(r + 1)).map(([k, s]) => [`timeline_row_${r}_${k}`, s])),
+  ),
+});
+
+/**
+ * The approved CT filing design's values (Document details card). Only while the proposal is a
+ * draft or waiting for approval; the database refuses any change after it has been sent.
+ * An empty box saves nothing, so the ready-made value is used.
+ */
+export async function saveDocumentDetailsAction(_prev: ProposalState, formData: FormData): Promise<ProposalState> {
+  await getCurrentUser();
+  const parsed = docSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the document details." };
+  const f = parsed.data as z.infer<typeof docSchema> & Record<string, unknown>;
+  // the timeline is saved whole, or not at all (then the approved sample's is used)
+  const rows = [0, 1, 2].map((r) => ({ label: f[`timeline_row_${r}_label`], start: f[`timeline_row_${r}_start`], span: f[`timeline_row_${r}_span`] }));
+  const timelineInput = { days: f.timeline_days, columns: [f.timeline_col_0, f.timeline_col_1, f.timeline_col_2], rows };
+  const anyTimeline = [f.timeline_days, f.timeline_col_0, f.timeline_col_1, f.timeline_col_2, ...rows.map((r) => r.label)].some((v) => v !== null);
+  let timeline: ProposalTimeline | null = null;
+  if (anyTimeline) {
+    const t = timelineSchema.safeParse(timelineInput);
+    if (!t.success) {
+      const issue = t.error.issues[0];
+      return { error: issue?.message.includes("last column") ? `Timeline: ${issue.message}` : "Timeline: fill in the days, the three column headings and the three rows." };
+    }
+    timeline = t.data as ProposalTimeline;
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("proposals")
+    .update({
+      letter_ref: f.letter_ref,
+      letter_date: f.letter_date,
+      licence_authority: f.licence_authority,
+      licence_no: f.licence_no,
+      business_activities: f.business_activities,
+      tax_year: f.tax_year,
+      payment_terms_text: f.payment_terms_text,
+      timeline,
+      signatory_name: f.signatory_name,
+      signatory_title: f.signatory_title,
+    })
+    .eq("id", f.id)
+    .in("status", ["draft", "pending_approval"])
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: friendlyError(error) };
+  if (!data) return { error: "These details can't change after the proposal has been sent." };
+  revalidatePath(`/proposals/${f.id}`);
+  return { ok: true, message: "Document details saved. Download the PDF to check it." };
+}
+
+/**
+ * "Send to client": the PDF goes with the email (nothing is sent while EMAIL_LIVE is off).
+ * A CT return filing proposal is sent in the approved design: its document details are saved
+ * in the same step, so what the client received never changes (the database guards them).
+ */
 export async function sendToClientAction(id: string): Promise<ProposalState> {
   await getCurrentUser();
   const supabase = await createClient();
   const pid = z.uuid().parse(id);
-  const { error } = await supabase.from("proposals").update({ status: "sent" }).eq("id", pid).in("status", ["draft"]);
+  const before = await loadFullProposal(supabase, pid);
+  if (!before) return { error: "Proposal not found." };
+  const design = isCtFilingProposal(before.lines);
+  let doc: ProposalDocData | null = null;
+  let docFields: ProposalDocFields | null = null;
+  if (design) {
+    const built = proposalDocData(before, dubaiToday());
+    if (!built.ok) return { error: `Not sent. ${built.problems.join(" ")}` };
+    doc = built.data;
+    docFields = built.fields;
+  }
+  const { data: sent, error } = await supabase
+    .from("proposals")
+    .update({ status: "sent", ...(docFields ?? {}) })
+    .eq("id", pid)
+    .eq("status", "draft")
+    .select("id")
+    .maybeSingle();
   if (error) return { error: friendlyError(error) };
+  if (!sent) return { error: "The proposal couldn't be sent. Is it approved?" };
   const p = await loadFullProposal(supabase, pid);
   if (!p || p.status !== "sent") return { error: "The proposal couldn't be sent. Is it approved?" };
   try {
-    const pdf = await renderToBuffer(createElement(ProposalPdf, { p, issuedOn: formatDate(dubaiToday()) }) as Parameters<typeof renderToBuffer>[0]);
+    const pdf = doc
+      ? await buildProposalPdf(doc)
+      : await renderToBuffer(createElement(ProposalPdf, { p, issuedOn: formatDate(dubaiToday()) }) as Parameters<typeof renderToBuffer>[0]);
     const path = `proposals/${pid}/${p.ref_no}.pdf`;
+    const fileName = doc ? `${proposalFileBase(doc.clientName)}.pdf` : `${p.ref_no}.pdf`;
     await supabase.storage.from(DOCUMENT_BUCKET).upload(path, new Uint8Array(pdf), { contentType: "application/pdf", upsert: false });
     const result = await queueClientEmail(supabase, {
       templateKey: "proposal",
@@ -189,7 +303,7 @@ export async function sendToClientAction(id: string): Promise<ProposalState> {
       proposalId: pid,
       vars: { ref_no: p.ref_no, valid_until: fmtDate(p.valid_until) },
       dedupeKey: `proposal:${pid}`,
-      attachments: [{ filename: `${p.ref_no}.pdf`, path }],
+      attachments: [{ filename: fileName, path }],
     });
     if (!result.queued) return { ok: true, message: `Marked as sent, but the email wasn't created: ${result.reason}` };
   } catch (e) {

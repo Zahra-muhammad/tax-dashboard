@@ -5,12 +5,13 @@
  * - accepting creates the tasks, repeats and invoice records;
  * - a sent proposal 15 or more days old shows on the slip board (works with demo data of any age).
  * Plus the builder's other steps: a bundle, a new client saved to Clients, editing a sentence,
- * the A4 PDF, and "Renew". Every proposal is for a [TEST] client (archived when the run ends).
+ * the A4 PDF, and "Renew"; and a CT return filing proposal in the approved design (document
+ * details, PDF + PowerPoint downloads, locked once sent). Every proposal is for a [TEST] client (archived when the run ends).
  * Needs .env.local and `npm run seed` (minimum fee for approval: AED 1,000).
  */
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { logIn, supabaseConfigured } from "./helpers";
-import { daysBetween, dubaiToday, isoDate } from "../lib/tax-rules/dates";
+import { addDays, daysBetween, dubaiToday, isoDate } from "../lib/tax-rules/dates";
 import { createTestClient, testAdmin, testName } from "./test-data";
 
 test.skip(!supabaseConfigured, "Supabase is not configured in .env.local");
@@ -78,8 +79,10 @@ test("CT return + 4 VAT returns from the bundle: 11,000 + VAT 550 = 11,550; edit
   await page.getByRole("button", { name: "Save wording" }).click();
   await expect(page.getByText("Wording saved.")).toBeVisible();
 
-  // the PDF: A4, made from this proposal
-  const pdf = await page.request.get(`/api/proposals/${id}/pdf`);
+  // the PDF: A4, made from this proposal (not only CT return filing, so not the approved design)
+  await expect(page.getByRole("link", { name: "Preview PDF" })).toHaveAttribute("href", `/api/proposals/${id}/summary-pdf`);
+  await expect(page.getByRole("button", { name: "Download PowerPoint" })).toHaveCount(0);
+  const pdf = await page.request.get(`/api/proposals/${id}/summary-pdf`);
   expect(pdf.headers()["content-type"]).toContain("application/pdf");
   const bytes = (await pdf.body()).toString("latin1");
   expect(bytes.startsWith("%PDF")).toBe(true);
@@ -112,6 +115,68 @@ test("CT return + 4 VAT returns from the bundle: 11,000 + VAT 550 = 11,550; edit
   // renewals: next year's draft from this one
   await page.getByRole("button", { name: "Renew for next year" }).click();
   await expect.poll(async () => (await db.from("proposals").select("status").eq("renewed_from_id", id)).data?.map((r) => r.status)).toEqual(["draft"]);
+  await page.context().close();
+});
+
+test("a CT return filing proposal: fill in the document details, download the PDF and the PowerPoint, send; then they are locked", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const db = testAdmin();
+  const client = await createTestClient("Design Client LLC", { trade_license_no: "TEST-12345", address: "Office 1, Demo Tower, Dubai" });
+  const service = await db.from("services").select("id").eq("code", "CT-1.4").single();
+  const created = await db
+    .from("proposals")
+    .insert({ client_id: client.id, payment_term: "advance_100", vat_rate_bp: 500, valid_until: addDays(dubaiToday(), 30) })
+    .select("id")
+    .single();
+  const id = String(created.data?.id);
+  await db.from("proposal_lines").insert({ proposal_id: id, service_id: service.data?.id, description: `CIT Filing of ${client.name}`, quantity: 1, unit_fee_fils: 300_000, line_total_fils: 300_000, sort_order: 0 });
+
+  const page = await as(browser, "staff1");
+  await page.goto(`/proposals/${id}`);
+  // the approved design instead of the A4 preview and the wording; nothing to download until it is filled in
+  await expect(page.getByRole("heading", { name: "Document details" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save wording" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Preview PDF" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Download PDF" })).toBeDisabled();
+  await expect(page.getByText(/Fill in: Licence authority, Business activities/)).toBeVisible();
+  await expect(page.getByLabel("Licence number")).toHaveValue("TEST-12345");
+  await expect(page.getByLabel("Licence authority")).toHaveAttribute("data-empty", "true");
+
+  await page.getByLabel("Licence authority").fill("Test Licensing Authority");
+  await page.getByLabel("Business activities").fill("General Trading");
+  await page.getByLabel("Signed by").fill("Test Signatory");
+  await page.getByLabel("Their title").fill("Partner");
+  await page.getByRole("button", { name: "Save document details" }).click();
+  await expect(page.getByText("Document details saved.")).toBeVisible({ timeout: 30_000 });
+  await page.reload();
+
+  // the two files, named after the client
+  const fileName = `CT Filing Proposal - ${client.name}`;
+  await expect(page.getByRole("link", { name: "Download PDF" })).toHaveAttribute("href", `/api/proposals/${id}/pdf`);
+  const pdf = await page.request.get(`/api/proposals/${id}/pdf`);
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["content-type"]).toBe("application/pdf");
+  expect(pdf.headers()["content-disposition"]).toContain(encodeURIComponent(`${fileName}.pdf`));
+  const bytes = (await pdf.body()).toString("latin1");
+  expect(bytes.startsWith("%PDF")).toBe(true);
+  expect(bytes.match(/\/MediaBox\s*\[\s*0\s+0\s+960\s+540\s*\]/g)?.length).toBe(14);
+  const pptx = await page.request.get(`/api/proposals/${id}/pptx`);
+  expect(pptx.status()).toBe(200);
+  expect(pptx.headers()["content-type"]).toBe("application/vnd.openxmlformats-officedocument.presentationml.presentation");
+  expect(pptx.headers()["content-disposition"]).toContain(encodeURIComponent(`${fileName}.pptx`));
+  expect((await pptx.body()).subarray(0, 2).toString("latin1")).toBe("PK");
+
+  // sending saves what the files print, and nothing changes after that (no contact here, so no email)
+  await page.getByRole("button", { name: "Send to client" }).click();
+  await expect(page.getByText(/^Marked as sent/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Locked once sent: this is what the client received.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save document details" })).toHaveCount(0);
+  const saved = await db.from("proposals").select("status, letter_ref, letter_date, licence_authority, tax_year").eq("id", id).single();
+  expect(saved.data).toMatchObject({ status: "sent", licence_authority: "Test Licensing Authority", letter_date: dubaiToday() });
+  expect(saved.data?.letter_ref).toMatch(/^FinApt\/Tax\/\d{4}\/\d{4}$/);
+  const change = await db.from("proposals").update({ licence_no: "CHANGED" }).eq("id", id);
+  expect(change.error?.message).toMatch(/can't change after it has been sent/);
+  await expect(page.getByRole("link", { name: "Download PowerPoint" })).toBeVisible();
   await page.context().close();
 });
 

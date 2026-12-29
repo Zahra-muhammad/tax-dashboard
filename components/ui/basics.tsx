@@ -104,6 +104,9 @@ const BUTTON: Record<ButtonVariant, string> = {
 const BUTTON_BASE =
   "inline-flex h-[34px] items-center justify-center gap-2 rounded-[9px] px-3 text-[12.5px] font-medium transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:active:scale-100 motion-reduce:active:scale-100";
 
+/** The button look for a plain <a> (a file download, which a Next Link would try to prefetch). */
+export const buttonClass = (variant: ButtonVariant = "secondary") => cx(BUTTON_BASE, BUTTON[variant]);
+
 export function Button({ variant = "primary", className, ...rest }: ComponentProps<"button"> & { variant?: ButtonVariant }) {
   return <button className={cx(BUTTON_BASE, BUTTON[variant], className)} {...rest} />;
 }
