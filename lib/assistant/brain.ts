@@ -500,7 +500,7 @@ export class Brain {
     const items = (await this.d.notifications()).filter((n) => n.unread);
     return say(items.length ? "Your newest unread notifications:" : "You have no unread notifications.", "answered", {
       list: items.slice(0, 8).map((n) => ({ label: n.title, detail: n.body, href: this.d.open(n.link) })),
-      links: [{ label: "See all notifications", href: "/notifications" }],
+      links: [{ label: "View all notifications", href: "/notifications" }],
     });
   }
 

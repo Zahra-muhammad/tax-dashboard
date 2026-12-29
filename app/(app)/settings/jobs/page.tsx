@@ -18,7 +18,7 @@ export default async function JobsPage() {
       <Card>
         <CardHeader
           title="Run the daily job"
-          subtitle="It runs by itself every morning at 06:00 Dubai time. It creates repeating tasks, sends reminders and renewals. Running it twice on the same day changes nothing."
+          subtitle="It runs by itself every morning at 06:00 Dubai time: it creates repeating tasks, sends reminders and renewals. At 08:00 the task notices follow (“Due soon” and “Overdue”). This button runs both. Running them twice on the same day changes nothing."
         />
         <div className="p-5"><RunJobsForm /></div>
       </Card>

@@ -90,10 +90,11 @@ export async function runJobsAsRole(
   db: PGlite,
   runDate: IsoDate,
   options: Parameters<typeof runDailyJobs>[2],
+  jobs?: Parameters<typeof runDailyJobs>[3],
 ): Promise<JobResult[]> {
   await db.exec("set role finapt_jobs");
   try {
-    return await runDailyJobs(db, runDate, options);
+    return await runDailyJobs(db, runDate, options, jobs);
   } finally {
     await db.exec("reset role");
   }

@@ -4,8 +4,8 @@
  */
 import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
-import { DAILY_JOBS, runDailyJobs } from "../../lib/jobs/daily";
-import { NOTIFICATION_TYPES, TYPE_FILTER } from "../../lib/notifications/types";
+import { TASK_NOTICE_JOBS } from "../../lib/jobs/task-notices";
+import { NOTIFICATION_KINDS, NOTIFICATION_TYPES, TYPE_FILTER } from "../../lib/notifications/types";
 import { addDays, dubaiToday } from "../../lib/tax-rules/dates";
 import { actAs, createTestDb, createUser, refused, runJobsAsRole } from "./harness";
 
@@ -28,6 +28,8 @@ interface Note {
 }
 const mine = (who: string, show = "all") => actAs(db, who, async () => (await db.query<Note>(`select * from public.my_notifications($1, 500)`, [show])).rows);
 const titles = async (who: string, kind: string) => (await mine(who)).filter((n) => n.kind === kind).map((n) => n.title);
+/** "assigned" notices of every kind (a task given to you, several at once, a change, an import) */
+const assignedTo = async (who: string) => (await mine(who)).filter((n) => n.type === "assigned").map((n) => n.title);
 const counts = (who: string) => actAs(db, who, async () => (await db.query<{ c: Record<string, number> }>(`select public.my_notification_counts() as c`)).rows[0]?.c as Record<string, number>);
 const choose = (who: string, type: string, delivery: string) =>
   actAs(db, who, () =>
@@ -72,20 +74,17 @@ describe("types and filters", () => {
     }
     const allowed = await one<string>(`select pg_get_constraintdef(oid) as v from pg_constraint where conrelid = 'public.notification_settings'::regclass and conname like '%type_check'`);
     for (const t of NOTIFICATION_TYPES) expect(allowed).toContain(`'${t.type}'`);
-    const kinds: [string, string][] = [
-      ["assigned", "assigned"],
-      ["deadline_soon", "deadline"],
-      ["overdue", "overdue"],
-      ["client_not_responding", "overdue"],
-      ["documents_received", "documents"],
-      ["approval_needed", "approval"],
-      ["proposal_accepted", "proposal"],
-      ["proposal_rejected", "proposal"],
-      ["rule_change", "rule"],
-      ["import_finished", "import"],
-      ["something_new", "other"],
-    ];
-    for (const [kind, type] of kinds) expect(await one(`select public.notification_type($1) as v`, [kind]), kind).toBe(type);
+    // every kind the app knows (lib/notifications/types.ts) is under the same type in the database
+    for (const [kind, type] of Object.entries(NOTIFICATION_KINDS)) expect(await one(`select public.notification_type($1) as v`, [kind]), kind).toBe(type);
+    expect(await one(`select public.notification_type('something_new') as v`)).toBe("other");
+  });
+
+  it("each person chooses Off or In the app; the old email choices are gone", async () => {
+    const allowed = await one<string>(`select pg_get_constraintdef(oid) as v from pg_constraint where conname = 'notification_settings_delivery_check'`);
+    expect(allowed).toContain("'off'");
+    expect(allowed).toContain("'app'");
+    expect(allowed).not.toContain("instant");
+    expect(allowed).not.toContain("daily");
   });
 });
 
@@ -145,15 +144,18 @@ describe("who hears about what", () => {
     expect((await titles(head, "approval_needed")).filter((t) => t.startsWith("Calculation to review"))).toHaveLength(1);
   });
 
-  it("overdue work: the person who has it and the Head are told, once; nobody else", async () => {
+  it("overdue work: the person who has it, who gave it to them and the Head are told, once; nobody else", async () => {
     const today = dubaiToday();
     const task = await newTask(head, priya, { legal_deadline: addDays(today, -3), legal_deadline_source: "manual", started_at: addDays(today, -5) });
-    await runJobsAsRole(db, today, { emailLive: false });
-    const about = async (who: string) => (await mine(who, "deadlines")).filter((n) => n.kind === "overdue" && n.link === `/tasks/${task}`);
+    await runJobsAsRole(db, today, { emailLive: false }, TASK_NOTICE_JOBS);
+    const about = async (who: string) => (await mine(who, "overdue")).filter((n) => n.kind === "task_overdue" && n.link === `/tasks/${task}`);
     expect(await about(priya)).toHaveLength(1);
     expect(await about(head)).toHaveLength(1);
     expect(await about(yousef)).toHaveLength(0);
-    await runJobsAsRole(db, addDays(today, 1), { emailLive: false });
+    // the daily job no longer writes its own "overdue" for it
+    await runJobsAsRole(db, today, { emailLive: false });
+    expect((await mine(priya)).filter((n) => n.kind === "overdue" && n.link === `/tasks/${task}`)).toHaveLength(0);
+    await runJobsAsRole(db, addDays(today, 1), { emailLive: false }, TASK_NOTICE_JOBS);
     expect(await about(priya)).toHaveLength(1);
   });
 
@@ -161,14 +163,19 @@ describe("who hears about what", () => {
     const today = dubaiToday();
     const task = await newTask(priya, priya, { legal_deadline: addDays(today, 9), legal_deadline_source: "manual", started_at: today });
     await db.query(`update public.tasks set assignee_id = null where id = $1`, [task]);
+    // a week before: the daily job's reminder
     await runJobsAsRole(db, addDays(today, 2), { emailLive: false });
-    expect((await mine(yousef, "deadlines")).filter((n) => n.kind === "deadline_soon" && n.link === `/tasks/${task}`)).toHaveLength(1);
+    expect((await mine(yousef, "due_soon")).filter((n) => n.kind === "deadline_soon" && n.link === `/tasks/${task}`)).toHaveLength(1);
+    // two days before: "Due soon"
+    await runJobsAsRole(db, addDays(today, 7), { emailLive: false }, TASK_NOTICE_JOBS);
+    expect((await mine(yousef, "due_soon")).filter((n) => n.kind === "task_due_soon" && n.link === `/tasks/${task}`)).toHaveLength(1);
   });
 });
 
 describe("an import", () => {
   it("sends one summary per person, never one entry per task, and counts from the database", async () => {
     const before = (await titles(yousef, "assigned")).length;
+    const beforeAll_ = (await assignedTo(yousef)).length;
     const ids: string[] = [];
     await actAs(db, priya, async () => {
       for (const name of ["Import One LLC", "Import Two LLC"]) {
@@ -179,28 +186,31 @@ describe("an import", () => {
         ids.push(r.rows[0]?.r.client_id as string);
       }
     });
-    expect((await titles(yousef, "assigned")).length).toBe(before); // quiet so far
+    expect((await assignedTo(yousef)).length).toBe(beforeAll_); // quiet so far
+    expect((await titles(yousef, "assigned")).length).toBe(before);
     // a client the caller didn't add is never counted
     await actAs(db, priya, () => db.query(`select public.finish_import($1::uuid[], 3)`, [[...ids, clientId]]));
     const done = (await mine(priya)).find((n) => n.kind === "import_finished");
     expect(done).toMatchObject({ title: "Import finished: 2 clients added", body: "4 tasks created · 3 not saved", link: "/clients" });
     expect(await titles(head, "import_finished")).toHaveLength(1);
     expect((await titles(yousef, "assigned")).slice(0, 1)).toEqual(["From the import, now yours: 2 clients and 4 tasks"]);
+    expect((await assignedTo(yousef)).length).toBe(beforeAll_ + 1); // one summary, not one per task
     // work set up normally still tells the person
     await newTask(head, yousef);
-    expect((await titles(yousef, "assigned")).length).toBe(before + 2);
+    expect((await assignedTo(yousef)).length).toBe(beforeAll_ + 2);
+    expect((await titles(yousef, "task_assigned"))[0]).toBe("New task assigned: CT Return Preparation & Filing FY 2025 – Bell Test LLC");
   });
 });
 
 describe("each person's own settings", () => {
   it("off: nothing is written for that person, and other people are unaffected", async () => {
     await choose(yousef, "assigned", "off");
-    const before = (await titles(yousef, "assigned")).length;
+    const before = (await assignedTo(yousef)).length;
     await newTask(head, yousef);
-    expect((await titles(yousef, "assigned")).length).toBe(before);
-    const priyaBefore = (await titles(priya, "assigned")).length;
+    expect((await assignedTo(yousef)).length).toBe(before);
+    const priyaBefore = (await assignedTo(priya)).length;
     await newTask(head, priya);
-    expect((await titles(priya, "assigned")).length).toBe(priyaBefore + 1);
+    expect((await assignedTo(priya)).length).toBe(priyaBefore + 1);
     await choose(yousef, "assigned", "app");
   });
 
@@ -214,7 +224,7 @@ describe("each person's own settings", () => {
   });
 
   it("a person sees and changes only their own", async () => {
-    await choose(priya, "import", "daily");
+    await choose(priya, "import", "off");
     const seen = await actAs(db, yousef, () => db.query(`select 1 from public.notification_settings where user_id = $1`, [priya]));
     expect(seen.rows).toHaveLength(0);
     expect(await refused(choose2(yousef, priya))).toMatch(/row-level security/);
@@ -222,12 +232,26 @@ describe("each person's own settings", () => {
     expect(changed.rows).toHaveLength(0);
   });
 
-  it("email straight away: the server gets each one once, for the right person", async () => {
+  it("the old email choices are refused; the email switch is each person's own", async () => {
+    expect(await refused(choose(priya, "assigned", "instant"))).toMatch(/check constraint/);
+    expect(await refused(choose(priya, "assigned", "daily"))).toMatch(/check constraint/);
+    const on = async (who: string) => one<boolean>(`select email_notifications as v from public.profiles where id = $1`, [who]);
+    expect(await on(priya)).toBe(false); // off unless they switch it on
+    await actAs(db, priya, () => db.query(`select public.set_my_email_notifications(true)`));
+    expect(await on(priya)).toBe(true);
+    expect(await on(yousef)).toBe(false); // nobody else's
+    // a direct write is refused or changes nothing
+    await actAs(db, priya, () => db.query(`update public.profiles set email_notifications = true where id = $1`, [yousef])).catch(() => undefined);
+    expect(await on(yousef)).toBe(false);
+    expect(await refused(actAs(db, null, () => db.query(`select public.set_my_email_notifications(true)`)))).toMatch(/permission denied/);
+    await actAs(db, priya, () => db.query(`select public.set_my_email_notifications(false)`));
+  });
+
+  it("with the switch on, the server gets each one once, for the right person", async () => {
     await db.query(`select * from public.claim_instant_notifications()`);
-    await choose(priya, "assigned", "instant");
-    await choose(priya, "rule", "instant");
+    await actAs(db, priya, () => db.query(`select public.set_my_email_notifications(true)`));
     const task = await newTask(head, priya);
-    await newTask(head, yousef);
+    await newTask(head, yousef); // switch off: no email
     await db.query(`insert into public.notifications (user_id, kind, title) values (null, 'rule_change', 'Tax rule updated: instant')`);
     const claim = async () => {
       await db.exec("set role service_role");
@@ -242,32 +266,17 @@ describe("each person's own settings", () => {
     expect(got.map((g) => g.link)).toEqual([`/tasks/${task}`, null]);
     expect(await claim()).toEqual([]);
     expect(await refused(actAs(db, priya, () => db.query(`select * from public.claim_instant_notifications()`)))).toMatch(/permission denied/);
+    // a type switched off sends no email either
+    await choose(priya, "rule", "off");
+    await db.query(`insert into public.notifications (user_id, kind, title) values (null, 'rule_change', 'Tax rule updated: off')`);
+    expect(await claim()).toEqual([]);
+    await choose(priya, "rule", "app");
+    await actAs(db, priya, () => db.query(`select public.set_my_email_notifications(false)`));
   });
 
-  it("daily summary email: only the types chosen for it, and nothing twice", async () => {
-    const eve = await createUser(db, "staff", "eve@test.local", "Eve Test");
-    await choose(eve, "approval", "daily");
-    const add = (kind: string, title: string) => db.query(`insert into public.notifications (user_id, kind, title) values ($1, $2, $3)`, [eve, kind, title]);
-    await add("approval_needed", "Please approve A & B");
-    await add("assigned", "Not in the email");
-    // only this job, under its own name: the tests above have already used today's and tomorrow's run
-    const run = async (days: number) => {
-      await db.exec("set role finapt_jobs");
-      try {
-        const jobs = DAILY_JOBS.filter(([name]) => name === "daily_summary").map(([, fn]) => ["summary_test", fn] as (typeof DAILY_JOBS)[number]);
-        expect((await runDailyJobs(db, addDays(dubaiToday(), days), { emailLive: false }, jobs))[0]?.status).toBe("ran");
-      } finally {
-        await db.exec("reset role");
-      }
-    };
-    await run(0);
-    const emails = async () => (await db.query<{ html: string; status: string }>(`select html, status from public.email_outbox where template_key = 'daily_summary' and 'eve@test.local' = any (to_addresses) order by created_at`)).rows;
-    const first = (await emails())[0];
-    expect(first?.status).toBe("held");
-    expect(first?.html).toContain("Please approve A &amp; B");
-    expect(first?.html).not.toContain("Not in the email");
-    await run(1);
-    expect(await emails()).toHaveLength(1); // nothing new since
+  it("the morning summary email is gone from the daily job", async () => {
+    const names = (await import("../../lib/jobs/daily")).DAILY_JOBS.map(([name]) => name);
+    expect(names).not.toContain("daily_summary");
   });
 });
 
@@ -277,7 +286,7 @@ describe("reading and marking as read", () => {
     const all = await mine(head);
     expect(c.unread).toBe(all.filter((n) => n.unread).length);
     expect(c.unread).toBeGreaterThan(0);
-    for (const show of ["assigned", "deadlines", "clients", "approvals", "system"]) {
+    for (const show of ["assigned", "due_soon", "overdue", "clients", "approvals", "system"]) {
       expect((await mine(head, show)).filter((n) => n.unread).length, show).toBe(c[show]);
     }
     expect(await mine(head, "unread")).toHaveLength(c.unread as number);

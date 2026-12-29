@@ -87,9 +87,14 @@ test("the Head reassigns 5 tasks at once and each task's History shows it", asyn
   await expect(entry).toContainText("Hamza Qureshi");
   await expect(entry).toContainText("assigned to: Priya Nair → Daniel Brooks");
   await expect(entry).toContainText("finish by: — → 15 Feb 2030");
-  // Daniel has ONE update for the five, and Priya none
-  const told = await testAdmin().from("notifications").select("user_id, title, body").eq("kind", "assigned").ilike("body", "%Finish by 15 Feb 2030%").gte("created_at", started);
-  expect(told.data).toEqual([{ user_id: daniel, title: "5 tasks assigned to you", body: "Finish by 15 Feb 2030 · High priority · Priya is on leave" }]);
+  // Daniel has ONE update for the five, and Priya none; it opens his task list showing exactly those five
+  const told = await testAdmin().from("notifications").select("id, user_id, title, body, link, task_ids").eq("kind", "tasks_assigned").ilike("body", "%Finish by 15 Feb 2030%").gte("created_at", started);
+  expect(told.data?.map(({ user_id, title, body }) => ({ user_id, title, body }))).toEqual([
+    { user_id: daniel, title: "You've been assigned 5 tasks", body: "Assigned by Hamza Qureshi · Finish by 15 Feb 2030 · High priority · Priya is on leave" },
+  ]);
+  const summary = told.data?.[0];
+  expect(summary?.link).toBe(`/tasks?batch=${summary?.id}`);
+  expect([...(summary?.task_ids ?? [])].sort()).toEqual([...ids].sort());
 });
 
 test("assign by type of work, from the task list and from the client; Staff have no Assign button", async ({ page, browser }) => {

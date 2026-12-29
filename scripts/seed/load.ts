@@ -281,10 +281,12 @@ const ATTACHED: readonly (readonly [string, string, string])[] = [
   ["credit_notes", "invoice_id", "invoices"],
   ["reminders", "invoice_id", "invoices"],
   ["notification_reads", "notification_id", "notifications"],
+  ["notifications", "task_id", "tasks"],
 ];
 
 // Children first, so foreign keys are never broken mid-way.
 const DELETE_ORDER = [
+  "demo_email_outbox",
   "notification_reads",
   "notification_settings",
   "notifications",
@@ -341,6 +343,8 @@ async function realRowsPointingAtRemoved(sql: SqlClient, userIds: string[]): Pro
   for (const { src, col, dst } of fks.rows) {
     // confirmations of tax rules by a demo Head are cleared below; the registry itself is emptied
     if (dst === "profiles" && (src === "tax_rules" || src === "deadline_rules")) continue;
+    // "assigned by" a demo login on a real task is cleared below too
+    if (dst === "profiles" && src === "tasks" && col === "assigned_by") continue;
     if (src === "demo_rows") continue;
     const notRemoved = `not exists (select 1 from public.demo_rows r where r.table_name = $1 and r.row_id = t.id)`;
     const res =
@@ -406,6 +410,13 @@ export async function resetDemoData(
          on conflict (table_name, row_id) do nothing`,
         [userIds],
       );
+      // the demo sender's emails to a demo login
+      await sql.query(
+        `insert into public.demo_rows (table_name, row_id)
+         select 'demo_email_outbox', id from public.demo_email_outbox where recipient_id = any($1::uuid[])
+         on conflict (table_name, row_id) do nothing`,
+        [userIds],
+      );
     }
 
     // Rows added later that hang off demo data (a reminder for a demo task, a
@@ -462,6 +473,7 @@ export async function resetDemoData(
         `update public.deadline_rules set confirmed_by = null, confirmed_by_tax_team = false, confirmed_at = null where confirmed_by = any($1::uuid[])`,
         [userIds],
       );
+      await sql.query(`update public.tasks set assigned_by = null where assigned_by = any($1::uuid[])`, [userIds]);
       const res = await sql.query<{ n: number }>(
         `with gone as (delete from public.profiles where id = any($1::uuid[]) returning 1) select count(*)::int as n from gone`,
         [userIds],

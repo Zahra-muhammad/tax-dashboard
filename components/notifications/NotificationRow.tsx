@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { cx } from "@/components/ui/basics";
+import { agoLabel } from "@/lib/notifications/types";
 import type { IsoDate } from "@/lib/tax-rules/dates";
 import { feedIcon, whenLabel } from "./look";
 import { markRead } from "./read";
@@ -22,7 +23,22 @@ export interface RowItem {
  * One notification: bold while unread; clicking it marks it as read and opens its task, client or
  * page. Used by the bell's panel, the Notifications page and the dashboard's Updates.
  */
-export function NotificationRow({ item, today, onOpen, readOnly = false, className }: { item: RowItem; today: IsoDate; onOpen?: () => void; readOnly?: boolean; className?: string }) {
+export function NotificationRow({
+  item,
+  today,
+  onOpen,
+  readOnly = false,
+  now,
+  className,
+}: {
+  item: RowItem;
+  today: IsoDate;
+  onOpen?: () => void;
+  readOnly?: boolean;
+  /** the time the list was opened: shows "2h ago" (the bell) instead of "Today, 14:05" */
+  now?: number;
+  className?: string;
+}) {
   // it turns "read" at once; if the server says otherwise, the next refresh shows it again
   const [read, setRead] = useState(false);
   const unread = item.unread && !read;
@@ -47,7 +63,7 @@ export function NotificationRow({ item, today, onOpen, readOnly = false, classNa
         <span className={cx("block text-[13.5px] leading-snug break-words", unread ? "font-semibold text-ink" : "font-normal text-ink-2")}>{item.title}</span>
         <span className="block text-[12.5px] leading-snug break-words text-muted">
           {item.body ? `${item.body} · ` : ""}
-          {whenLabel(item.created_at, today)}
+          {now !== undefined ? agoLabel(item.created_at, now) : whenLabel(item.created_at, today)}
         </span>
       </span>
       {unread ? (

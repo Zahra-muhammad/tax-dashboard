@@ -47,22 +47,21 @@ describe("work assigned to you", () => {
     // only the Head of department (or an Admin) can give work to someone else
     await newTask(head, yousef);
     await newTask(priya, priya);
-    expect(await feed(yousef, "assigned")).toEqual(["CT Return Preparation & Filing: Feed Test LLC assigned to you"]);
-    expect(await feed(priya, "assigned")).toEqual([]);
+    expect(await feed(yousef, "task_assigned")).toEqual(["New task assigned: CT Return Preparation & Filing FY 2025 – Feed Test LLC"]);
+    expect(await feed(priya, "task_assigned")).toEqual([]);
   });
 
   it("a change of assignee tells the new assignee", async () => {
     const task = await newTask(priya, priya);
     await actAs(db, head, () => db.query(`update public.tasks set assignee_id = $2 where id = $1`, [task, yousef]));
-    expect((await feed(yousef, "assigned")).length).toBe(2);
+    expect((await feed(yousef, "task_assigned")).length).toBe(2);
   });
 
   it("“Reassign” on the Team page sends one summary, not one entry per task", async () => {
     const tasks = [await newTask(priya, priya), await newTask(priya, priya), await newTask(priya, priya)];
     await actAs(db, head, () => db.query(`select public.reassign_tasks($1::uuid[], $2, null)`, [tasks, yousef]));
-    const titles = await feed(yousef, "assigned");
-    expect(titles.filter((t) => t === "3 tasks assigned to you")).toHaveLength(1);
-    expect(titles).toHaveLength(3); // the two above + the summary
+    expect(await feed(yousef, "tasks_assigned")).toEqual(["You've been assigned 3 tasks"]);
+    expect(await feed(yousef, "task_assigned")).toHaveLength(2); // the two above, no entry per task
   });
 });
 
@@ -95,11 +94,11 @@ describe("rule changes", () => {
   });
 
   it("the daily job's own changes write no extra entries (it writes its own)", async () => {
-    const before = (await db.query<{ n: number }>(`select count(*)::int as n from public.notifications where kind in ('assigned', 'stage_change')`)).rows[0]?.n;
+    const before = (await db.query<{ n: number }>(`select count(*)::int as n from public.notifications where kind in ('assigned', 'task_assigned', 'tasks_assigned', 'stage_change')`)).rows[0]?.n;
     await db.query(`insert into public.recurrences (client_id, service_id, frequency, anchor_date, next_run) values ($1, (select id from public.services where code = 'VAT-2.4'), 'quarterly', '2026-09-30', '2026-10-01')`, [clientId]);
     await db.query(`update public.clients set owner_id = $2, vat_tax_period = 'quarterly', vat_period_start_month = 1 where id = $1`, [clientId, yousef]);
     await runJobsAsRole(db, isoDate("2026-10-01"), { emailLive: false });
-    const after = (await db.query<{ n: number }>(`select count(*)::int as n from public.notifications where kind in ('assigned', 'stage_change')`)).rows[0]?.n;
+    const after = (await db.query<{ n: number }>(`select count(*)::int as n from public.notifications where kind in ('assigned', 'task_assigned', 'tasks_assigned', 'stage_change')`)).rows[0]?.n;
     expect(after).toBe(before);
     expect((await feed(yousef, "new_repeating_task")).length).toBeGreaterThan(0);
   });

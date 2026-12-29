@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireArea } from "@/lib/auth/session";
 import type { JobResult } from "@/lib/jobs/daily";
-import { runJobsNow } from "@/lib/jobs/run";
+import { runJobsNow, runTaskNoticesNow } from "@/lib/jobs/run";
 import { logError } from "@/lib/log-error";
 import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { dubaiToday, isIsoDate, isoDate } from "@/lib/tax-rules/dates";
@@ -14,7 +14,7 @@ export interface RunJobsState {
   results?: JobResult[];
 }
 
-/** Admin: run the daily job now, optionally "as if" it were another date. */
+/** Admin: run the daily job and the 08:00 notices now, optionally "as if" it were another date. */
 export async function runJobsAction(_prev: RunJobsState, formData: FormData): Promise<RunJobsState> {
   await requireArea("settings-admin");
   // empty = today; otherwise a real date ("as if" it were that day)
@@ -24,7 +24,8 @@ export async function runJobsAction(_prev: RunJobsState, formData: FormData): Pr
   if (!parsed.success) return { error: "Use a real date." };
   const raw = parsed.data;
   try {
-    const results = await runJobsNow(raw ? isoDate(raw) : dubaiToday());
+    const day = raw ? isoDate(raw) : dubaiToday();
+    const results = [...(await runJobsNow(day)), ...(await runTaskNoticesNow(day))];
     emailNotificationsSoon();
     revalidatePath("/settings/jobs");
     return { results };

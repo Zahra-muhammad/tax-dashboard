@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { gsap, reducedMotion } from "@/components/motion/gsap";
 import { Button, cx, EmptyState } from "@/components/ui/basics";
 import { Icon } from "@/components/ui/icons";
@@ -60,6 +60,8 @@ export function NotificationPanel({ data, role, onClose }: { data: Notifications
     if (reducedMotion() || !box.current) return;
     gsap.fromTo(box.current, { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.18, clearProps: "transform,opacity" });
   }, []);
+  // "2h ago" counts from when the panel was opened (it is mounted only while open)
+  const [openedAt] = useState(() => Date.now());
 
   const today = dubaiToday();
   return (
@@ -99,7 +101,7 @@ export function NotificationPanel({ data, role, onClose }: { data: Notifications
               {data.items.map((n) => (
                 // a fresh answer from the server replaces what the click had already shown
                 <li key={`${n.id}:${n.unread}`}>
-                  <NotificationRow item={{ ...n, href: openLink(n.link, role) }} today={today} onOpen={openLink(n.link, role) ? onClose : undefined} />
+                  <NotificationRow item={{ ...n, href: openLink(n.link, role) }} today={today} now={openedAt} onOpen={openLink(n.link, role) ? onClose : undefined} />
                 </li>
               ))}
             </ul>
@@ -108,7 +110,7 @@ export function NotificationPanel({ data, role, onClose }: { data: Notifications
 
         <div className="flex items-center justify-between border-t border-divider px-4 py-2.5 text-[12.5px]">
           <Link href="/notifications" onClick={onClose} className="font-medium text-azure-strong hover:underline">
-            See all notifications
+            View all
           </Link>
           <Link href="/account#notifications" onClick={onClose} className="text-muted hover:text-ink hover:underline">
             Settings

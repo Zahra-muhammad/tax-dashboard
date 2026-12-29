@@ -27,7 +27,7 @@ const FOR_EVERYONE: PageEntry[] = [
   { label: "New invoice", href: "/payments/new", words: "add create raise bill invoice" },
   { label: "Don't let it slip", href: "/dashboard/slip", words: "slipping late at risk overdue" },
   { label: "Notifications", href: "/notifications", words: "bell updates alerts unread news" },
-  { label: "Notification settings", href: "/account#notifications", words: "emails daily summary instant turn off" },
+  { label: "Notification settings", href: "/account#notifications", words: "emails also email me turn off due soon overdue" },
   { label: "My account", href: "/account", words: "password profile login two-step" },
   { label: "Corporate tax calculator", href: "/calculator/ct", words: "ct calculator quick check taxable income profit" },
   { label: "VAT calculator", href: "/calculator/vat", words: "vat return calculator quick check payable refund" },
@@ -46,6 +46,7 @@ const FOR_ADMIN: PageEntry[] = [
   { label: "Settings: Daily jobs", href: "/settings/jobs", words: "cron reminders run" },
   { label: "Settings: Audit log", href: "/settings/audit", words: "history changes who" },
   { label: "Settings: Assistant log", href: "/settings/assistant", words: "chatbot bot questions help" },
+  { label: "Settings: Notification emails (demo)", href: "/settings/emails", words: "outbox email mail sent demo" },
 ];
 
 const FOR_HEAD: PageEntry[] = [

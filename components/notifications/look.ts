@@ -7,6 +7,7 @@ export function feedIcon(kind: string): { glyph: string; className: string } {
   if (/approv|accepted|filed|paid|payment_received|import_finished/.test(kind)) return { glyph: "✓", className: "bg-green-bg text-green-fg" };
   if (/repeating|recurr|created|renewal/.test(kind)) return { glyph: "↻", className: "bg-blue-bg text-blue-fg" };
   if (/document/.test(kind)) return { glyph: "↓", className: "bg-amber-bg text-amber-fg" };
+  if (kind === "task_due_soon" || kind === "deadline_soon") return { glyph: "!", className: "bg-amber-bg text-amber-fg" };
   if (/overdue|not_responding|expired|rejected|deadline|past_expected/.test(kind)) return { glyph: "!", className: "bg-red-bg text-red-fg" };
   if (/^rule_/.test(kind)) return { glyph: "§", className: "bg-yellow-bg text-yellow-fg" };
   if (/assigned/.test(kind)) return { glyph: "@", className: "bg-azure-soft text-azure-strong" };

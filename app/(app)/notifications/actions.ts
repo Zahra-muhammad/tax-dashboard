@@ -24,7 +24,7 @@ export interface SettingsState {
 
 const settingsSchema = z.record(z.enum(TYPE_KEYS), z.enum(DELIVERIES));
 
-/** My own choice for each type of notification. The database lets a person change only their own. */
+/** My own choice for each type of notification, and my email switch. The database lets a person change only their own. */
 export async function saveNotificationSettingsAction(_prev: SettingsState, formData: FormData): Promise<SettingsState> {
   const user = await getCurrentUser();
   const parsed = settingsSchema.safeParse(Object.fromEntries(TYPE_KEYS.map((t) => [t, formData.get(t)])));
@@ -36,6 +36,12 @@ export async function saveNotificationSettingsAction(_prev: SettingsState, formD
   if (error) {
     logError(error, { where: "notification settings" });
     return { error: friendlyError(error) };
+  }
+  const emailMe = z.literal("on").safeParse(formData.get("email_me")).success;
+  const switched = await supabase.rpc("set_my_email_notifications", { p_on: emailMe });
+  if (switched.error) {
+    logError(switched.error, { where: "notification settings: email switch" });
+    return { error: friendlyError(switched.error) };
   }
   revalidatePath("/account");
   return { ok: true };

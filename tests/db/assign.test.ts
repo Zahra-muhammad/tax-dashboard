@@ -23,7 +23,8 @@ const assign = (as: string | null, args: { ids: string[]; to: string; due?: stri
     db.query<{ n: number }>(`select public.assign_tasks($1::uuid[], $2, $3::date, $4, $5, $6) as n`, [args.ids, args.to, args.due ?? null, args.clear ?? false, args.priority ?? null, args.note ?? null]),
   );
 /** what this person sees in their own updates (row level security applies) */
-const updatesOf = async (who: string) => (await actAs(db, who, () => db.query<{ title: string; body: string | null; link: string }>(`select title, body, link from public.notifications where kind = 'assigned' and user_id is not null order by created_at, title`))).rows;
+const updatesOf = async (who: string) =>
+  (await actAs(db, who, () => db.query<{ title: string; body: string | null; link: string }>(`select title, body, link from public.notifications where type = 'assigned' and user_id is not null order by created_at, title`))).rows;
 
 beforeAll(async () => {
   db = await createTestDb();
@@ -92,7 +93,11 @@ describe("assigning", () => {
     // only the person who got the work is told, once, with a link to it
     const told = await updatesOf(daniel);
     expect(told.length).toBe(before + 1);
-    expect(told.at(-1)).toEqual({ title: "CT Registration: Assign Test LLC assigned to you", body: "Finish by 15 Feb 2030 · High priority · Priya is on leave", link: `/tasks/${id}` });
+    expect(told.at(-1)).toEqual({
+      title: "New task assigned: CT Registration One – Assign Test LLC (due 15 Feb 2030, finish-by)",
+      body: "Assigned by Hamza Qureshi · High priority · Priya is on leave",
+      link: `/tasks/${id}`,
+    });
     expect((await updatesOf(priya)).some((n) => n.link === `/tasks/${id}` && n.body?.includes("on leave"))).toBe(false);
   });
 
@@ -102,7 +107,8 @@ describe("assigning", () => {
     expect((await assign(admin, { ids, to: daniel, note: "Team change" })).rows[0]?.n).toBe(3);
     const told = await updatesOf(daniel);
     expect(told.length).toBe(before + 1);
-    expect(told.at(-1)).toEqual({ title: "3 tasks assigned to you", body: "Team change", link: "/my-work" });
+    // one summary; its link opens the person's task list showing exactly these 3
+    expect(told.at(-1)).toEqual({ title: "You've been assigned 3 tasks", body: "Assigned by Sara Malik · Team change", link: expect.stringMatching(/^\/tasks\?batch=[0-9a-f-]{36}$/) });
     for (const id of ids) {
       const h = await actAs(db, head, () => db.query<{ action: string }>(`select action from public.task_history($1) where action = 'reassign'`, [id]));
       expect(h.rows).toHaveLength(1);

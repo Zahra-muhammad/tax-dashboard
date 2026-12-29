@@ -51,10 +51,10 @@ test("a reminder shows on the colleague's bell without a reload; opening it mark
   await expect(his).toHaveURL(new RegExp(`/tasks/${task}`), { timeout: 30_000 });
   await expect.poll(() => unread(his), { timeout: 30_000 }).toBe(before);
 
-  // the page: under "Assigned to me", and not under "Deadlines"
+  // the page: under "Assigned to me", and not under "Due soon"
   await his.goto("/notifications?show=assigned");
   await expect(his.getByTestId("notifications").getByRole("link").filter({ hasText: client.name }).first()).toBeVisible();
-  await his.goto("/notifications?show=deadlines");
+  await his.goto("/notifications?show=due_soon");
   await expect(his.getByRole("link").filter({ hasText: client.name })).toHaveCount(0);
 });
 

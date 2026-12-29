@@ -6,7 +6,6 @@ import { Button, ButtonLink, Card, CardHeader, PageHeader, Pill } from "@/compon
 import { ROLE_LABELS } from "@/lib/auth/permissions";
 import { getCurrentUser } from "@/lib/auth/session";
 import { rowsOf } from "@/lib/data/must";
-import { emailLive } from "@/lib/env";
 import type { Delivery, NotificationType } from "@/lib/notifications/types";
 import { createClient } from "@/lib/supabase/server";
 import { canUseTwoStepLogin } from "@/lib/auth/permissions";
@@ -21,6 +20,8 @@ export default async function AccountPage() {
   const canUseMfa = canUseTwoStepLogin(user.role);
   const chosen = rowsOf(await supabase.from("notification_settings").select("type, delivery").eq("user_id", user.id));
   const current = Object.fromEntries(chosen.map((s) => [String(s.type), String(s.delivery)])) as Partial<Record<NotificationType, Delivery>>;
+  const me = await supabase.from("profiles").select("email_notifications").eq("id", user.id).maybeSingle();
+  if (me.error) throw me.error; // never show "off" because a read failed
 
   return (
     <>
@@ -35,8 +36,8 @@ export default async function AccountPage() {
         </Card>
 
         <Card id="notifications" className="scroll-mt-4">
-          <CardHeader title="Notifications" subtitle="What you want to hear about, and how. Only you can see and change this." />
-          <NotificationSettings current={current} emailsOff={!emailLive()} />
+          <CardHeader title="Notifications" subtitle="What you want to hear about. Only you can see and change this." />
+          <NotificationSettings current={current} emailMe={me.data?.email_notifications === true} />
         </Card>
 
         {canUseMfa ? (

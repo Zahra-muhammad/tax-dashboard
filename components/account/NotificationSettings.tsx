@@ -5,8 +5,8 @@ import { saveNotificationSettingsAction, type SettingsState } from "@/app/(app)/
 import { Button } from "@/components/ui/basics";
 import { DELIVERIES, DELIVERY_LABELS, NOTIFICATION_TYPES, type Delivery, type NotificationType } from "@/lib/notifications/types";
 
-/** "What do you want to hear about, and how?": one row per type of notification. */
-export function NotificationSettings({ current, emailsOff }: { current: Partial<Record<NotificationType, Delivery>>; emailsOff: boolean }) {
+/** "What do you want to hear about?": one row per type of notification, and one email switch. */
+export function NotificationSettings({ current, emailMe }: { current: Partial<Record<NotificationType, Delivery>>; emailMe: boolean }) {
   const [state, action, pending] = useActionState<SettingsState, FormData>(saveNotificationSettingsAction, {});
   return (
     <form action={action}>
@@ -28,7 +28,7 @@ export function NotificationSettings({ current, emailsOff }: { current: Partial<
               name={t.type}
               defaultValue={current[t.type] ?? "app"}
               aria-describedby={`notify-${t.type}-help`}
-              className="h-9 w-full rounded-[9px] border border-line-strong bg-card px-2.5 text-[13.5px] sm:w-[270px]"
+              className="h-9 w-full rounded-[9px] border border-line-strong bg-card px-2.5 text-[13.5px] sm:w-[200px]"
             >
               {DELIVERIES.map((d) => (
                 <option key={d} value={d}>
@@ -39,11 +39,19 @@ export function NotificationSettings({ current, emailsOff }: { current: Partial<
           </li>
         ))}
       </ul>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider px-5 py-4">
-        <p className="max-w-xl text-[12.5px] text-muted">
-          The daily summary comes once each morning, with your deadlines for the week.
-          {emailsOff ? " Emails are switched off in this app for now, so none are sent yet." : ""}
-        </p>
+      <div className="border-t border-divider px-5 py-3">
+        <label className="flex items-start gap-2.5 text-[13.5px]">
+          {/* after saving, the form shows what the database has */}
+          <input key={String(emailMe)} type="checkbox" name="email_me" defaultChecked={emailMe} aria-describedby="email-me-help" className="mt-0.5 size-4 accent-azure" />
+          <span>
+            <span className="font-medium">Also email me my notifications</span>
+            <span id="email-me-help" className="block text-[12.5px] text-muted">
+              For now these emails only go to a demo outbox the Admin can read: nothing is sent to your inbox yet.
+            </span>
+          </span>
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-divider px-5 py-4">
         <div className="flex items-center gap-3">
           <p role="status" className="text-[13px]">
             {pending ? null : state.error ? <span className="text-red-text">{state.error}</span> : state.ok ? <span className="text-green-text">Saved.</span> : null}

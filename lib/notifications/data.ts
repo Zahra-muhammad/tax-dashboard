@@ -30,3 +30,17 @@ export async function bellCount(supabase: SupabaseClient): Promise<number> {
     return NO_COUNTS.unread;
   }
 }
+
+/**
+ * The tasks a summary notice is about ("You've been assigned 12 tasks"), for the task list it
+ * opens (/tasks?batch=<id>). Only my own notices can be read (the database's row rules), so
+ * anything else is null, like a wrong id.
+ */
+export async function loadTaskBatch(supabase: SupabaseClient, id: unknown): Promise<{ title: string; ids: Set<string> } | null> {
+  const parsed = z.uuid().safeParse(id);
+  if (!parsed.success) return null;
+  const { data, error } = await supabase.from("notifications").select("title, task_ids").eq("id", parsed.data).maybeSingle();
+  if (error) throw error;
+  const row = z.object({ title: z.string(), task_ids: z.array(z.uuid()).nullable() }).nullable().parse(data);
+  return row?.task_ids ? { title: row.title, ids: new Set(row.task_ids) } : null;
+}

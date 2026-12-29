@@ -84,7 +84,8 @@ describe("repeating work: run the daily job for a fake date", () => {
   });
 
   it("logs every run", async () => {
-    expect(await n(db, `select count(*)::int as n from public.job_runs where run_date = '2027-01-01' and status = 'succeeded'`)).toBe(6);
+    // proposals, invoices, recurrences, reminders, renewals (the morning summary email is gone)
+    expect(await n(db, `select count(*)::int as n from public.job_runs where run_date = '2027-01-01' and status = 'succeeded'`)).toBe(5);
   });
 });
 
@@ -146,14 +147,15 @@ describe("reminders: a client missing documents", () => {
     expect(await n(db, `select count(*)::int as n from public.email_outbox where status in ('queued', 'sent')`)).toBe(0);
   });
 
-  it("staff and the Head are reminded too (deadline, no update, overdue), once each", async () => {
+  it("staff are reminded too (14 and 7 days before the deadline, no update), once each", async () => {
     await runJobsAsRole(db, isoDate("2027-01-25"), { emailLive: false }); // 7 days before the deadline, no update for weeks
     await runJobsAsRole(db, isoDate("2027-02-02"), { emailLive: false }); // overdue
     const kinds = await db.query<{ kind: string; n: number }>(`select kind, count(*)::int as n from public.reminders where task_id = $1 and audience <> 'client' group by kind order by kind`, [taskId]);
     const map = Object.fromEntries(kinds.rows.map((r) => [r.kind, r.n]));
     expect(map.deadline_in_14).toBe(1);
     expect(map.deadline_in_7).toBe(1);
-    expect(map.overdue).toBe(1);
+    // overdue work: the 08:00 job's "Overdue" notice (tests/db/task-notices.test.ts), not this job
+    expect(map.overdue).toBeUndefined();
     expect(map.no_update).toBeGreaterThanOrEqual(1);
   });
 

@@ -55,8 +55,8 @@ describe("bulk reassignment", () => {
     }
     const comments = await db.query<{ body: string }>(`select body from public.task_comments where task_id = $1`, [five[0]]);
     expect(comments.rows[0]?.body).toBe("Reassigned to Yousef Saleh: Priya is on leave");
-    const notes = await db.query<{ title: string }>(`select title from public.notifications where user_id = $1 and kind = 'assigned'`, [to]);
-    expect(notes.rows.map((x) => x.title)).toEqual(["5 tasks assigned to you"]);
+    const notes = await db.query<{ title: string; n: number }>(`select title, cardinality(task_ids) as n from public.notifications where user_id = $1 and public.notification_type(kind) = 'assigned'`, [to]);
+    expect(notes.rows).toEqual([{ title: "You've been assigned 5 tasks", n: 5 }]);
   });
 
   it("filed tasks stay with the person who did them", async () => {

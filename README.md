@@ -220,17 +220,24 @@ Vercel Cron (`vercel.json`) calls `/api/cron/daily` at 02:00 UTC (06:00 in Dubai
 1. **proposals:** marks proposals past their validity date as expired.
 2. **invoices:** marks overdue invoices, reminds clients at 7, 14 and 30 days overdue, alerts the Head after 30 days, and adds the next retainer invoice.
 3. **recurrences:** creates the next VAT and CT return tasks the day after a period ends (with the data-request email).
-4. **reminders:** missing documents (client on day 3, 7 and 14, then "Not responding"), deadlines (staff 14, 7 and 1 days before), no update, overdue, deregistration follow-ups.
+4. **reminders:** missing documents (client on day 3, 7 and 14, then "Not responding"), legal deadlines (staff 14 and 7 days before), no update, work past its expected time, deregistration follow-ups.
 5. **renewals:** licence and retainer renewals.
-6. **daily_summary:** the optional daily summary email for staff who switched it on.
 
-Each job writes one `job_runs` row per day, and every reminder and email has a unique key, so running the job twice on the same day creates nothing new. The Admin can see the runs, and run the job by hand, in Settings → Daily jobs.
+A second cron calls `/api/cron/notifications` at 04:00 UTC (08:00 in Dubai), with the same `CRON_SECRET`. It runs **task_notices**: "Due soon" (due today or in the next 2 days) to the person who has the task, and "Overdue" to that person and whoever assigned it (and, for a missed legal deadline, the Head). It uses the task's finish-by date when there is one, otherwise the legal deadline, and the notice says which. Finished, filed and skipped work gets nothing. This replaced the old 1-day reminder and the daily job's own "overdue" notice, so nobody hears the same thing twice. Then it puts the notification emails people asked for into the demo outbox (below). It runs as `finapt_jobs` too, so online it needs `JOBS_DB_URL` on Vercel.
+
+Each job writes one `job_runs` row per day, and every reminder, notice and email has a unique key, so running a job twice on the same day creates nothing new. The Admin can see the runs, and run both by hand, in Settings → Daily jobs.
+
+> **Vercel Hobby:** both crons are once a day, so the free plan allows them, but Vercel may start a Hobby cron at any minute within its hour (08:00–08:59 in Dubai for the notices).
 
 ## 6. Notifications and the assistant
 
 ### Notifications
 
-The bell shows what is new for you: work assigned, deadlines 14, 7 and 1 days away, overdue work, client documents, approvals, proposals answered and tax rule changes. It updates by itself (Supabase Realtime). Each person chooses per type, in Account → Notifications: off, in the app, in the app + the daily summary email, or an email straight away. The database applies these choices, so no part of the app can skip them. Emails follow `EMAIL_LIVE` (section 4).
+The bell shows what is new for you: work assigned ("New task assigned: …", or one "You've been assigned 12 tasks" for several at once, which opens your task list showing just those), legal deadlines 14 and 7 days away, "Due soon" and "Overdue" (above), client documents, approvals, proposals answered and tax rule changes. Nobody is told about work they gave themselves. The badge shows the unread count ("9+" above 9); the bell lists the newest 15, and "View all" opens the Notifications page with its filters (All, Unread, Assigned to me, Due soon, Overdue, …). It updates by itself (Supabase Realtime, with a refresh every 60 seconds if Realtime is down). Each person reads and marks only their own; only the server writes them.
+
+Each person chooses per type, in Account → Notifications: Off or In the app. The database applies these choices, so no part of the app can skip them.
+
+**Email (off by default):** each person can tick "Also email me my notifications". For now there is only a **demo email sender**: it saves the emails in the `demo_email_outbox` table, which the Admin reads in Settings → Notification emails. **Nothing is sent, whatever `EMAIL_LIVE` says.** A real sender (Microsoft 365) can be added later behind the same `EmailSender` interface (`lib/email/sender.ts`). Client emails (invoices, proposals, document requests) are separate and still follow `EMAIL_LIVE` (section 4).
 
 ### The assistant
 
