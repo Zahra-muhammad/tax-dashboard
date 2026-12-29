@@ -26,7 +26,8 @@ export function BellButton({ unread, open, onClick, className }: { unread: numbe
       <Icon name="bell" size={17} />
       <span className="sr-only">Notifications</span>
       {unread > 0 ? (
-        <span data-testid="bell-count" className="absolute -top-1 -right-1 min-w-[17px] rounded-full bg-red-solid px-1 text-center text-[10.5px] leading-[17px] font-semibold text-white tabular-nums">
+        // data-count: the exact number ("9+" on screen above 9), for the browser tests
+        <span data-testid="bell-count" data-count={unread} className="absolute -top-1 -right-1 min-w-[17px] rounded-full bg-red-solid px-1 text-center text-[10.5px] leading-[17px] font-semibold text-white tabular-nums">
           {badgeText(unread)}
           <span className="sr-only"> unread</span>
         </span>

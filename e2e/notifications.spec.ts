@@ -10,10 +10,10 @@ import { createTestClient, testAdmin } from "./test-data";
 test.skip(!supabaseConfigured, "Supabase is not configured in .env.local");
 
 const profileId = async (name: string) => String((await testAdmin().from("profiles").select("id").eq("full_name", name).single()).data?.id);
-/** The number on the bell (0 = no badge). "9+" style badges read as their number. */
+/** The bell's unread count (0 = no badge). Read from data-count: above 9 the badge shows "9+". */
 async function unread(page: Page): Promise<number> {
   const badge = page.getByTestId("bell-count").filter({ visible: true }); // the laptop menu and the phone bar each have one
-  return (await badge.count()) ? Number.parseInt(await badge.innerText(), 10) : 0;
+  return (await badge.count()) ? Number(await badge.getAttribute("data-count")) : 0;
 }
 
 test("a reminder shows on the colleague's bell without a reload; opening it marks it as read", async ({ browser }) => {
