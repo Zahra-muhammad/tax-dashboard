@@ -177,6 +177,10 @@ beforeAll(async () => {
 describe("the CT filing proposal from the ABC LLC sample", () => {
   it("the sample record gives the approved sample's values", () => {
     expect(data).toEqual({
+      kind: "ct_filing",
+      taxLabel: "Corporate Tax",
+      services: [],
+      assumptions: [],
       clientName: "ABC LLC",
       referenceNo: "FinApt/Tax/2612/0082",
       letterDate: "Dec 24, 2026",

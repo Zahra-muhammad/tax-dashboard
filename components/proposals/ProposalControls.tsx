@@ -91,23 +91,28 @@ export function ProposalButtons({
 
 const TEXTAREA = "w-full rounded-[10px] border border-line-strong bg-card p-3 text-[13px] focus:border-ink focus:outline-none";
 
-export function WordingForm({ id, wording, services }: { id: string; wording: Wording; services: { code: string; name: string }[] }) {
+/** documentOnly: the approved design prints only the scope and the assumptions (its letter and terms are fixed). */
+export function WordingForm({ id, wording, services, documentOnly = false }: { id: string; wording: Wording; services: { code: string; name: string }[]; documentOnly?: boolean }) {
   const [state, action, pending] = useActionState<ProposalState, FormData>(saveWordingAction, {});
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="id" value={id} />
       {state.error ? <FormMessage tone="error">{state.error}</FormMessage> : null}
       {state.ok ? <FormMessage tone="success">{state.message}</FormMessage> : null}
-      <Field label="Opening" htmlFor="w-intro"><textarea id="w-intro" name="intro" rows={3} defaultValue={wording.intro} className={TEXTAREA} /></Field>
+      {documentOnly ? null : <Field label="Opening" htmlFor="w-intro"><textarea id="w-intro" name="intro" rows={3} defaultValue={wording.intro} className={TEXTAREA} /></Field>}
       {services.map((s) => (
-        <Field key={s.code} label={`Scope: ${s.name}`} htmlFor={`w-${s.code}`}>
-          <textarea id={`w-${s.code}`} name={`scope:${s.code}`} rows={3} defaultValue={wording.scope[s.code] ?? ""} className={TEXTAREA} />
+        <Field key={s.code} label={`Scope: ${s.name}`} htmlFor={`w-${s.code}`} hint={documentOnly ? "One step a line: each line is a bullet point." : undefined}>
+          <textarea id={`w-${s.code}`} name={`scope:${s.code}`} rows={documentOnly ? 6 : 3} defaultValue={wording.scope[s.code] ?? ""} className={TEXTAREA} />
         </Field>
       ))}
       <Field label="Assumptions" htmlFor="w-ass"><textarea id="w-ass" name="assumptions" rows={3} defaultValue={wording.assumptions} className={TEXTAREA} /></Field>
       <Field label="Exclusions" htmlFor="w-exc"><textarea id="w-exc" name="exclusions" rows={3} defaultValue={wording.exclusions} className={TEXTAREA} /></Field>
-      <Field label="Payment terms" htmlFor="w-pay"><textarea id="w-pay" name="payment_terms" rows={2} defaultValue={wording.payment_terms} className={TEXTAREA} /></Field>
-      <Field label="Closing" htmlFor="w-close"><textarea id="w-close" name="closing" rows={2} defaultValue={wording.closing} className={TEXTAREA} /></Field>
+      {documentOnly ? null : (
+        <>
+          <Field label="Payment terms" htmlFor="w-pay"><textarea id="w-pay" name="payment_terms" rows={2} defaultValue={wording.payment_terms} className={TEXTAREA} /></Field>
+          <Field label="Closing" htmlFor="w-close"><textarea id="w-close" name="closing" rows={2} defaultValue={wording.closing} className={TEXTAREA} /></Field>
+        </>
+      )}
       <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Saving…" : "Save wording"}</Button>
     </form>
   );

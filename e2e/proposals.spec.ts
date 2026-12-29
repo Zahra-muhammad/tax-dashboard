@@ -4,9 +4,9 @@
  * - a fee under the minimum forces approval;
  * - accepting creates the tasks, repeats and invoice records;
  * - a sent proposal 15 or more days old shows on the slip board (works with demo data of any age).
- * Plus the builder's other steps: a bundle, a new client saved to Clients, editing a sentence,
- * the A4 PDF, and "Renew"; and a CT return filing proposal in the approved design (document
- * details, PDF + PowerPoint downloads, locked once sent). Every proposal is for a [TEST] client (archived when the run ends).
+ * Plus the builder's other steps: a bundle, a new client saved to Clients, editing a scope line,
+ * the document details, the PDF and PowerPoint in the approved design, and "Renew"; and a CT
+ * return filing proposal (its own 14 pages, locked once sent). Every proposal is for a [TEST] client (archived when the run ends).
  * Needs .env.local and `npm run seed` (minimum fee for approval: AED 1,000).
  */
 import { expect, test, type Browser, type Page } from "@playwright/test";
@@ -40,7 +40,7 @@ function periodsNotYetDue(): { fyeMonth: number; fyeDay: number; vatDue: boolean
   return { fyeMonth, fyeDay, vatDue: dubai.getUTCDate() <= 28 };
 }
 
-test("CT return + 4 VAT returns from the bundle: 11,000 + VAT 550 = 11,550; edit a sentence, A4 PDF, send, accept → tasks, repeats, invoices; renew", async ({ browser }) => {
+test("CT return + 4 VAT returns from the bundle: 11,000 + VAT 550 = 11,550; edit the scope, document details, PDF + PowerPoint, send, accept → tasks, repeats, invoices; renew", async ({ browser }) => {
   test.setTimeout(180_000);
   const due = periodsNotYetDue();
   const client = await createTestClient("Proposal Client LLC", {
@@ -74,19 +74,37 @@ test("CT return + 4 VAT returns from the bundle: 11,000 + VAT 550 = 11,550; edit
   await expect(page.locator("tr", { hasText: "Total (AED)" })).toContainText("AED 11,550");
   await expect(page.getByText(/FA-TAX-\d{4}-\d{4,}/).first()).toBeVisible();
 
-  // edit any sentence
-  await page.getByLabel("Opening").fill("Thank you for choosing FinApt. This is our proposal for your tax work (test).");
+  // the scope: one step a line (the approved design's letter and terms are fixed, so no opening or closing here)
+  await expect(page.getByLabel("Opening")).toHaveCount(0);
+  await page.getByLabel(/^Scope: /).first().fill("Preparing the return from your records (test).\nFiling it on EmaraTax.");
   await page.getByRole("button", { name: "Save wording" }).click();
-  await expect(page.getByText("Wording saved.")).toBeVisible();
+  await expect(page.getByText("Wording saved. Download the PDF to check it.")).toBeVisible();
 
-  // the PDF: A4, made from this proposal (not only CT return filing, so not the approved design)
-  await expect(page.getByRole("link", { name: "Preview PDF" })).toHaveAttribute("href", `/api/proposals/${id}/summary-pdf`);
-  await expect(page.getByRole("button", { name: "Download PowerPoint" })).toHaveCount(0);
-  const pdf = await page.request.get(`/api/proposals/${id}/summary-pdf`);
-  expect(pdf.headers()["content-type"]).toContain("application/pdf");
+  // the document details: nothing to download until they are filled in
+  await expect(page.getByRole("button", { name: "Download PDF" })).toBeDisabled();
+  await page.getByLabel("Licence authority").fill("Test Licensing Authority");
+  await page.getByLabel("Licence number").fill("TEST-LICENCE");
+  await page.getByLabel("Business activities").fill("General Trading");
+  await page.getByLabel("Signed by").fill("Test Signatory");
+  await page.getByLabel("Their title").fill("Partner");
+  await page.getByRole("button", { name: "Save document details" }).click();
+  await expect(page.getByText("Document details saved.")).toBeVisible({ timeout: 30_000 });
+  await page.reload();
+
+  // the PDF and the PowerPoint in the approved design (CT and VAT together: "Tax Proposal")
+  await expect(page.getByRole("link", { name: "Preview PDF" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Download PDF" })).toHaveAttribute("href", `/api/proposals/${id}/pdf`);
+  const pdf = await page.request.get(`/api/proposals/${id}/pdf`);
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["content-disposition"]).toContain(encodeURIComponent(`Tax Proposal - ${client.name}.pdf`));
   const bytes = (await pdf.body()).toString("latin1");
   expect(bytes.startsWith("%PDF")).toBe(true);
-  expect(bytes).toMatch(/\/MediaBox\s*\[\s*0\s+0\s+595\.\d+\s+841\.\d+\s*\]/);
+  const boxes = bytes.match(/\/MediaBox\s*\[[^\]]*\]/g) ?? [];
+  expect(boxes.length).toBeGreaterThan(10);
+  expect(boxes.every((b) => /\[\s*0\s+0\s+960\s+540\s*\]/.test(b))).toBe(true);
+  const pptx = await page.request.get(`/api/proposals/${id}/pptx`);
+  expect(pptx.status()).toBe(200);
+  expect((await pptx.body()).subarray(0, 2).toString("latin1")).toBe("PK");
 
   // no fee under the minimum: it goes straight to the client
   await expect(page.getByRole("button", { name: "Send for approval" })).toHaveCount(0);

@@ -1,5 +1,6 @@
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { FullProposal } from "@/lib/data/proposals";
+import { fmtDate } from "@/lib/format";
 import { formatAed } from "@/lib/money";
 import { PAYMENT_TERM_LABELS } from "@/lib/proposals/plan";
 import { formatBasisPoints } from "@/lib/tax-rules/format";
@@ -7,7 +8,8 @@ import { MONTHS } from "@/lib/clients/schema";
 
 const s = StyleSheet.create({
   page: { paddingTop: 48, paddingBottom: 56, paddingHorizontal: 48, fontSize: 10, fontFamily: "Helvetica", color: "#1C1C1E", lineHeight: 1.45 },
-  brand: { fontSize: 18, fontFamily: "Helvetica-Bold" },
+  // its own line height: the page's (for 10 pt text) made it overlap "Tax Department"
+  brand: { fontSize: 18, fontFamily: "Helvetica-Bold", lineHeight: 1.2, marginBottom: 2 },
   muted: { color: "#6E6E73" },
   h1: { fontSize: 14, fontFamily: "Helvetica-Bold", marginTop: 18, marginBottom: 6 },
   h2: { fontSize: 11, fontFamily: "Helvetica-Bold", marginTop: 14, marginBottom: 4 },
@@ -33,7 +35,7 @@ export function ProposalPdf({ p, issuedOn }: { p: FullProposal; issuedOn: string
           <View style={{ alignItems: "flex-end" }}>
             <Text style={{ fontFamily: "Helvetica-Bold" }}>Proposal {p.ref_no}</Text>
             <Text style={s.muted}>Date: {issuedOn}</Text>
-            {p.valid_until ? <Text style={s.muted}>Valid until: {p.valid_until}</Text> : null}
+            {p.valid_until ? <Text style={s.muted}>Valid until: {fmtDate(p.valid_until)}</Text> : null}
           </View>
         </View>
 

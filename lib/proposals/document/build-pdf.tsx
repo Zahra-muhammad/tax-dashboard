@@ -1,12 +1,13 @@
 import "server-only";
 import { pathToFileURL } from "node:url";
 import { Document, Font, Image as PdfImage, Page, Text, View, renderToBuffer } from "@react-pdf/renderer";
-import * as fontkit from "fontkit";
 import type { ReactElement, ReactNode } from "react";
 import { FONT_FILES, IMAGE_FILES, type ImageName } from "./assets";
 import type { ProposalDocData } from "./data";
 import { BOT, C, CW, FONT, H, L, PT, R, TOP, W } from "./layout";
-import { TABLE_CELL_METRICS, layoutTextBox, type Measure, type Para, type PlacedLine, type Run, type TextBox } from "./text-layout";
+import { drawnWidth, measure, naturalWidth, regularFace } from "./metrics";
+import { TABLE_CELL_METRICS, layoutTextBox, type Para, type PlacedLine, type Run, type TextBox } from "./text-layout";
+import { ASSUMPTION_COL, SCOPE_CARD, SCOPE_LIST, bulletPara, servicesPlan, type ServicesPlan } from "./services-plan";
 import * as T from "./wording";
 
 /**
@@ -49,55 +50,6 @@ function registerFonts() {
   });
   registered = true;
 }
-
-let faces: { regular: fontkit.Font; bold: fontkit.Font } | null = null;
-function openFace(file: string): fontkit.Font {
-  const f = fontkit.openSync(file);
-  if ("fonts" in f) throw new Error(`Expected one font in ${file}`);
-  return f;
-}
-/** How wide text is with Poppins' own letter widths (what react-pdf draws; Poppins has no kerning). */
-function naturalWidth(text: string, bold: boolean, size: number): number {
-  faces ??= { regular: openFace(FONT_FILES.regular), bold: openFace(FONT_FILES.bold) };
-  const face = bold ? faces.bold : faces.regular;
-  return (face.layout(text).advanceWidth / face.unitsPerEm) * size;
-}
-
-/**
- * LibreOffice draws Poppins a little tighter or looser than its own letter widths, by a steady
- * amount for each font size (it places every letter on its own rounding grid). Measured on every
- * line of the approved PDF: its line length ÷ Poppins' width of the same text. Each line here is
- * drawn to that length (a tiny letter spacing). Sizes not in the approved PDF: 1.
- */
-const LIBREOFFICE_WIDTH: Record<number, number> = {
-  9: 1.0003,
-  10: 0.996,
-  10.5: 0.9926,
-  12: 0.9982,
-  12.5: 0.9974,
-  13: 0.9973,
-  14: 1.0017,
-  17: 1.0013,
-  18: 0.999,
-  20: 1.0009,
-  34: 0.9977,
-  36: 0.9993,
-  52: 0.9985,
-  54: 0.9997,
-};
-
-/**
- * Where LibreOffice decides line breaks with a different width than it draws. At 12 pt it keeps
- * "date." off a line that its drawn width would hold (fees page, term 3), so its breaking width
- * is at least 0.9988 × Poppins'; every other 12 pt break of the approved PDF allows up to 1.0021.
- * 1 is inside that range. For every other size, the drawn factor gives all the approved breaks.
- */
-const LIBREOFFICE_WRAP_WIDTH: Record<number, number> = { 12: 1 };
-
-/** How wide text is for line breaking: so lines break where the approved PDF's do. */
-export const measure: Measure = (text, bold, size) => naturalWidth(text, bold, size) * (LIBREOFFICE_WRAP_WIDTH[size] ?? LIBREOFFICE_WIDTH[size] ?? 1);
-/** How long a line is drawn: as in the approved PDF. */
-const drawnWidth = (text: string, bold: boolean, size: number) => naturalWidth(text, bold, size) * (LIBREOFFICE_WIDTH[size] ?? 1);
 
 // ---------- drawing ----------
 
@@ -167,9 +119,9 @@ const BULLET_DOT = { diameter: 0.259, right: 0.166, above: 0.515 };
 
 /** Poppins' "•", sized and placed so its dot is the approved PDF's dot: font size, left, baseline. */
 function bulletGlyph(x: number, baseline: number, size: number): { size: number; left: number; baseline: number } {
-  faces ??= { regular: openFace(FONT_FILES.regular), bold: openFace(FONT_FILES.bold) };
-  const { minX, maxX, minY, maxY } = faces.regular.glyphForCodePoint(0x2022).bbox;
-  const em = faces.regular.unitsPerEm;
+  const face = regularFace();
+  const { minX, maxX, minY, maxY } = face.glyphForCodePoint(0x2022).bbox;
+  const em = face.unitsPerEm;
   const glyphSize = (BULLET_DOT.diameter * size) / ((maxX - minX) / em);
   return {
     size: glyphSize,
@@ -255,11 +207,11 @@ function Background({ name }: { name: ImageName }) {
   return <Img name={name} x={0} y={0} w={px(W)} h={px(H)} />;
 }
 
-function Footer() {
+function Footer({ centre = T.FOOTER_CENTRE }: { centre?: string }) {
   return (
     <>
       <Txt b={box(L, 6.95, 4, 0.3, T.FOOTER_LEFT, { size: 9, color: C.accent4 })} />
-      <Txt b={box((W - 4) / 2, 6.95, 4, 0.3, T.FOOTER_CENTRE, { size: 9, color: C.accent4, align: "center" })} />
+      <Txt b={box((W - 4) / 2, 6.95, 4, 0.3, centre, { size: 9, color: C.accent4, align: "center" })} />
     </>
   );
 }
@@ -299,25 +251,25 @@ function DividerSlide({ num, title }: { num: string; title: string }) {
   );
 }
 
-function ContentSlide({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+function ContentSlide({ n, title, titleSize = 36, footer, children }: { n: number; title: string; titleSize?: number; footer?: string; children: ReactNode }) {
   return (
     <Slide>
       <Background name="bgLight" />
       <FLogo />
-      <Footer />
-      <Txt b={box(L, 0.53, 10.5, 0.75, title, { size: 36, color: C.text2 })} />
+      <Footer centre={footer} />
+      <Txt b={box(L, 0.53, 10.5, 0.75, title, { size: titleSize, color: C.text2 })} />
       <SlideNumber n={n} />
       {children}
     </Slide>
   );
 }
 
-function LetterSlide({ n, children }: { n: number; children: ReactNode }) {
+function LetterSlide({ n, footer, children }: { n: number; footer?: string; children: ReactNode }) {
   return (
     <Slide>
       <Background name="bgLight" />
       <FLogo />
-      <Footer />
+      <Footer centre={footer} />
       <SlideNumber n={n} />
       {children}
     </Slide>
@@ -337,9 +289,9 @@ function IconDot({ x, y, d }: { x: number; y: number; d: number }) {
 
 // ---------- the fee table ----------
 
-function FeeTable({ d }: { d: ProposalDocData }) {
+function FeeTable({ d, headers = T.FEE_HEADERS, top = TOP + 2.0 }: { d: ProposalDocData; headers?: readonly [string, string, string]; top?: number }) {
   const x0 = px(L);
-  const y0 = px(TOP + 2.0);
+  const y0 = px(top);
   const colW = [px(CW / 2), px(CW / 4), px(CW / 4)];
   const colX = [x0, x0 + colW[0]!, x0 + colW[0]! + colW[1]!];
   const pad = px(0.15);
@@ -348,9 +300,9 @@ function FeeTable({ d }: { d: ProposalDocData }) {
 
   type Cell = { text: string; bold?: boolean; color?: string; fill: string; align?: "left" | "right" };
   const header: Cell[] = [
-    { text: T.FEE_HEADERS[0], bold: true, color: C.background1, fill: C.accent1 },
-    { text: T.FEE_HEADERS[1], bold: true, color: C.background1, fill: C.accent1, align: "right" },
-    { text: T.FEE_HEADERS[2], bold: true, color: C.background1, fill: C.accent1 },
+    { text: headers[0], bold: true, color: C.background1, fill: C.accent1 },
+    { text: headers[1], bold: true, color: C.background1, fill: C.accent1, align: "right" },
+    { text: headers[2], bold: true, color: C.background1, fill: C.accent1 },
   ];
   const { lines, vatRate, vatAmount, totalAmount, paymentTerms } = d.fees;
   // rows below the header: the two left cells; the payment terms cell spans them all
@@ -437,7 +389,11 @@ function FeeTable({ d }: { d: ProposalDocData }) {
 
 // ---------- the document ----------
 
+export { measure };
+
 export function ProposalDocument({ d }: { d: ProposalDocData }): ReactElement {
+  const plan = d.kind === "services" ? servicesPlan(d) : null;
+  const footer = plan?.footer;
   const cardW = (CW - 0.3) / 2;
   const sg = 0.2;
   const sw = (CW - 4 * sg) / 5;
@@ -467,7 +423,9 @@ export function ProposalDocument({ d }: { d: ProposalDocData }): ReactElement {
     <Txt b={box(x0, TOP, colW, BOT - TOP, items.map((t, i) => numbered(t, start + i)), { size, valign: "top", spaceAfter })} />
   );
 
-  const [p1, p2, p3] = T.letterParagraphs(d.clientName);
+  const [p1, p2, p3] = plan ? plan.letter : T.letterParagraphs(d.clientName);
+  const contents = plan ? plan.contents : { rows: T.CONTENTS, annexures: T.CONTENTS_ANNEXURES };
+  const understanding = T.understanding({ client: d.clientName, authority: d.licenceAuthority, licenceNo: d.licenceNo, activities: d.businessActivities, taxYear: d.taxYear });
 
   return (
     <Document title={T.documentTitle(d.clientName)} author="FinApt Group">
@@ -484,7 +442,7 @@ export function ProposalDocument({ d }: { d: ProposalDocData }): ReactElement {
       </CoverSlide>
 
       {/* 2-3. cover letter */}
-      <LetterSlide n={2}>
+      <LetterSlide n={2} footer={footer}>
         <Txt
           b={box(L, 0.55, 6, 0.85, [para({ text: d.referenceNo }), para({ text: T.THE_MANAGEMENT, bold: true }), para({ text: T.addressee(d.clientName) })], {
             size: 12,
@@ -503,7 +461,7 @@ export function ProposalDocument({ d }: { d: ProposalDocData }): ReactElement {
         />
       </LetterSlide>
 
-      <LetterSlide n={3}>
+      <LetterSlide n={3} footer={footer}>
         <Txt b={box(L, TOP, 11.6 - L, 1.4, T.CLOSING.map((t) => para({ text: t })), { size: 13, valign: "top", spaceAfter: 12 })} />
         <Txt b={box(L, TOP + 1.5, 6, 0.6, [para({ text: d.signatory.name, bold: true, color: C.text2 }), para({ text: d.signatory.title })], { size: 13, valign: "top" })} />
         <Txt
@@ -519,11 +477,11 @@ export function ProposalDocument({ d }: { d: ProposalDocData }): ReactElement {
       </LetterSlide>
 
       {/* 4. contents */}
-      <LetterSlide n={4}>
+      <LetterSlide n={4} footer={footer}>
         <Img name="bgPanel" x={0} y={0} w={px(4.4)} h={px(7.5)} />
         <Img name="wordmark" x={px(L)} y={px(0.6)} w={px(2.0)} h={px(0.522)} />
         <Txt b={box(L, 1.6, 3.3, 1.4, T.CONTENTS_TITLE, { size: 34, color: C.background1 })} />
-        {T.CONTENTS.map(([n, t, p], i) => {
+        {contents.rows.map(([n, t, p], i) => {
           const y = 1.68 + i * 0.58;
           return (
             <View key={n}>
@@ -535,8 +493,8 @@ export function ProposalDocument({ d }: { d: ProposalDocData }): ReactElement {
             </View>
           );
         })}
-        {T.CONTENTS_ANNEXURES.map(([t, p], i) => {
-          const y = 1.68 + T.CONTENTS.length * 0.58 + i * 0.34;
+        {contents.annexures.map(([t, p], i) => {
+          const y = 1.68 + contents.rows.length * 0.58 + i * 0.34;
           return (
             <View key={t}>
               <Txt b={box(5.85, y + 0.08, 5.2, 0.34, t, { size: 13 })} />
@@ -546,15 +504,16 @@ export function ProposalDocument({ d }: { d: ProposalDocData }): ReactElement {
         })}
       </LetterSlide>
 
+      {plan ? (
+        <ServicesPages d={d} plan={plan} understanding={understanding.slice(0, 2)} requirementCard={requirementCard} numberedColumn={numberedColumn} />
+      ) : null}
+
+      {plan ? null : (
+      <>
       {/* 5-6. requirements */}
       <DividerSlide num={T.DIVIDERS.requirements[0]} title={T.DIVIDERS.requirements[1]} />
       <ContentSlide n={6} title={T.REQUIREMENTS_TITLE}>
-        {requirementCard(
-          L,
-          "building",
-          T.UNDERSTANDING_HEAD,
-          T.understanding({ client: d.clientName, authority: d.licenceAuthority, licenceNo: d.licenceNo, activities: d.businessActivities, taxYear: d.taxYear }),
-        )}
+        {requirementCard(L, "building", T.UNDERSTANDING_HEAD, understanding)}
         {requirementCard(L + cardW + 0.3, "check", T.SOLUTION_HEAD, T.solution(d.taxYear))}
       </ContentSlide>
 
@@ -651,7 +610,73 @@ export function ProposalDocument({ d }: { d: ProposalDocData }): ReactElement {
         {numberedColumn(T.TERMS.slice(0, 4), L, 1, 12, 9)}
         {numberedColumn(T.TERMS.slice(4), L + colW + 0.5, 5, 12, 9)}
       </ContentSlide>
+      </>
+      )}
     </Document>
+  );
+}
+
+/**
+ * A proposal other than CT return filing, after the contents page (services-plan.ts): the same
+ * layouts as the CT filing pages it replaces, with its own services.
+ */
+function ServicesPages({
+  d,
+  plan,
+  understanding,
+  requirementCard,
+  numberedColumn,
+}: {
+  d: ProposalDocData;
+  plan: ServicesPlan;
+  understanding: string[];
+  requirementCard: (x: number, icon: ImageName, head: string, items: readonly string[]) => ReactElement;
+  numberedColumn: (items: readonly string[], x0: number, start: number, size: number, spaceAfter: number) => ReactElement;
+}) {
+  const cardW = (CW - 0.3) / 2;
+  const colW = (CW - 0.5) / 2;
+  const footer = plan.footer;
+  const firstScope = plan.pages.scope + 1; // after the "Scope of Work" divider
+  return (
+    <>
+      <DividerSlide num={T.SERVICES_DIVIDERS.requirements[0]} title={T.SERVICES_DIVIDERS.requirements[1]} />
+      <ContentSlide n={6} title={T.REQUIREMENTS_TITLE} footer={footer}>
+        {requirementCard(L, "building", T.UNDERSTANDING_HEAD, understanding)}
+        {requirementCard(L + cardW + 0.3, "check", T.SOLUTION_HEAD, d.services.map((x) => x.name))}
+      </ContentSlide>
+
+      <DividerSlide num={T.SERVICES_DIVIDERS.scope[0]} title={T.SERVICES_DIVIDERS.scope[1]} />
+      {plan.scopePages.map((page, i) => (
+        <ContentSlide key={`scope-${i}`} n={firstScope + i} title={page.title} titleSize={page.titleSize} footer={footer}>
+          <Shape x={px(SCOPE_CARD.x)} y={px(SCOPE_CARD.y)} w={px(SCOPE_CARD.w)} h={px(SCOPE_CARD.h)} r={px(0.16)} fill="FFFFFF" fillAlpha={0.7} />
+          <IconDot x={SCOPE_CARD.x + 0.35} y={TOP + 0.35} d={0.6} />
+          <Img name="file" x={px(SCOPE_CARD.x + 0.5)} y={px(TOP + 0.5)} w={px(0.3)} h={px(0.3)} />
+          <Txt b={box(SCOPE_CARD.x + 1.15, TOP + 0.3, SCOPE_CARD.w - 1.5, 0.7, T.SCOPE_OF_WORK, { size: 18, bold: true, color: C.text2 })} />
+          <Txt b={box(SCOPE_LIST.x, SCOPE_LIST.y, SCOPE_LIST.w, SCOPE_LIST.h, page.items.map(bulletPara), { size: SCOPE_LIST.size, valign: "top", spaceAfter: SCOPE_LIST.spaceAfter })} />
+        </ContentSlide>
+      ))}
+      {plan.assumptionPages.map((page, i) => (
+        <ContentSlide key={`assumptions-${i}`} n={firstScope + plan.scopePages.length + i} title={T.ASSUMPTIONS_TITLE} footer={footer}>
+          {numberedColumn(page.left, L, page.start, ASSUMPTION_COL.size, ASSUMPTION_COL.spaceAfter)}
+          {page.right.length ? numberedColumn(page.right, L + colW + 0.5, page.start + page.left.length, ASSUMPTION_COL.size, ASSUMPTION_COL.spaceAfter) : null}
+        </ContentSlide>
+      ))}
+
+      <DividerSlide num={T.SERVICES_DIVIDERS.fees[0]} title={T.SERVICES_DIVIDERS.fees[1]} />
+      <ContentSlide n={plan.pages.fees + 1} title={T.FEES_TITLE} footer={footer}>
+        <Txt b={box(L, TOP, CW, 1.7, T.FEES_INTRO, { size: 13, valign: "top" })} />
+        {plan.tableOnOwnPage ? null : <FeeTable d={d} headers={plan.feeHeaders} />}
+      </ContentSlide>
+      {plan.tableOnOwnPage ? (
+        <ContentSlide n={plan.pages.fees + 2} title={T.FEES_TITLE} footer={footer}>
+          <FeeTable d={d} headers={plan.feeHeaders} top={TOP} />
+        </ContentSlide>
+      ) : null}
+      <ContentSlide n={plan.pages.last} title={T.FEES_TITLE} footer={footer}>
+        {numberedColumn(T.TERMS.slice(0, 4), L, 1, 12, 9)}
+        {numberedColumn(T.TERMS.slice(4), L + colW + 0.5, 5, 12, 9)}
+      </ContentSlide>
+    </>
   );
 }
 

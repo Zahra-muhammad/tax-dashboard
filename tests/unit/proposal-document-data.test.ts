@@ -7,6 +7,7 @@ import {
   defaultLetterRef,
   defaultPaymentTerms,
   defaultTaxYear,
+  documentFileBase,
   isCtFilingProposal,
   letterDateText,
   proposalDocData,
@@ -77,7 +78,7 @@ describe("dates and reference on the letter", () => {
   });
 });
 
-describe("which proposals get the design", () => {
+describe("which proposals get the CT filing pages", () => {
   it("only CT return filing (CT-1.4) proposals", () => {
     expect(isCtFilingProposal([{ service: { code: "CT-1.4" } }])).toBe(true);
     expect(isCtFilingProposal([{ service: { code: "CT-1.4" } }, { service: { code: "CT-1.4" } }])).toBe(true);
@@ -94,23 +95,53 @@ describe("building the document's data", () => {
     expect(noSignatory).toEqual({ ok: false, problems: ["Fill in: Signatory name, Signatory title."] });
   });
 
-  it("refuses other services, more fee lines than the page holds, and a timeline it can't read", () => {
+  it("refuses more fee lines than the page holds, no lines at all, and a timeline it can't read", () => {
     const filled = { licence_authority: "X", business_activities: "Y" };
-    const vat = proposalDocData(source({ ...filled, lines: [{ description: "VAT", line_total_fils: 100_000, service: { code: "VAT-2.4" } }] }), TODAY);
-    expect(vat.ok ? [] : vat.problems).toEqual([expect.stringMatching(/CT return filing proposals only/)]);
     const line = { description: "CIT Filing", line_total_fils: 100_000, service: { code: "CT-1.4" } };
     const four = proposalDocData(source({ ...filled, lines: [line, line, line, line] }), TODAY);
     expect(four.ok ? [] : four.problems).toEqual(["The fees page has room for 3 fee lines; this proposal has 4."]);
     const three = proposalDocData(source({ ...filled, lines: [line, line, line] }), TODAY);
     expect(three.ok).toBe(true);
+    const none = proposalDocData(source({ ...filled, lines: [] }), TODAY);
+    expect(none.ok ? [] : none.problems).toEqual(["Add a service first."]);
     const badTimeline = proposalDocData(source({ ...filled, timeline: { days: "8 - 10" } }), TODAY);
     expect(badTimeline.ok ? [] : badTimeline.problems).toEqual(["The saved timeline can't be read. Save the timeline again."]);
+  });
+
+  it("other services get the same design, with up to 8 fee lines and each service's own scope", () => {
+    const filled = { licence_authority: "X", business_activities: "Y" };
+    const vatLine = { description: "VAT return filing (quarterly)", line_total_fils: 100_000, service: { code: "VAT-2.4", name: "VAT Return Filing", tax: "VAT" } };
+    const vat = proposalDocData(
+      source({ ...filled, lines: [vatLine], wording: { scope: { "VAT-2.4": "- Preparing the return.\n\n• Filing it on EmaraTax." }, assumptions: "Figures are final.", exclusions: "Audits." } }),
+      TODAY,
+    );
+    if (!vat.ok) throw new Error(vat.problems.join(" "));
+    expect(vat.data).toMatchObject({
+      kind: "services",
+      taxLabel: "VAT",
+      services: [{ name: "VAT Return Filing", scope: ["Preparing the return.", "Filing it on EmaraTax."] }],
+      assumptions: ["Figures are final.", "Audits."],
+    });
+    // no scope written yet: the service's name stands in
+    const bare = proposalDocData(source({ ...filled, lines: [vatLine] }), TODAY);
+    expect(bare.ok && bare.data.services).toEqual([{ name: "VAT Return Filing", scope: ["VAT Return Filing"] }]);
+    // CT and VAT together are "Tax"
+    const mixed = proposalDocData(source({ ...filled, lines: [vatLine, { ...vatLine, service: { code: "CT-1.1", name: "Corporate Tax Registration", tax: "CT" } }] }), TODAY);
+    expect(mixed.ok && mixed.data.taxLabel).toBe("Tax");
+    const eight = proposalDocData(source({ ...filled, lines: Array.from({ length: 8 }, () => vatLine) }), TODAY);
+    expect(eight.ok).toBe(true);
+    const nine = proposalDocData(source({ ...filled, lines: Array.from({ length: 9 }, () => vatLine) }), TODAY);
+    expect(nine.ok ? [] : nine.problems).toEqual(["The fees page has room for 8 fee lines; this proposal has 9."]);
   });
 
   it("fills the rest with ready-made values: today, the client's licence, the settings' signatory, the sample's timeline", () => {
     const r = proposalDocData(source({ licence_authority: "Dubai Development Authority", business_activities: "Software Consultancy." }), TODAY);
     if (!r.ok) throw new Error(r.problems.join(" "));
     expect(r.data).toEqual({
+      kind: "ct_filing",
+      taxLabel: "Corporate Tax",
+      services: [],
+      assumptions: [],
       clientName: "Test Trading LLC",
       referenceNo: "FinApt/Tax/2612/0082",
       letterDate: "Dec 29, 2026",
@@ -161,6 +192,12 @@ describe("building the document's data", () => {
 });
 
 describe("the downloaded file's name", () => {
+  it("names the tax for other proposals", () => {
+    expect(documentFileBase({ kind: "ct_filing", taxLabel: "Corporate Tax", clientName: "ABC LLC" })).toBe("CT Filing Proposal - ABC LLC");
+    expect(documentFileBase({ kind: "services", taxLabel: "VAT", clientName: "ABC LLC" })).toBe("VAT Proposal - ABC LLC");
+    expect(documentFileBase({ kind: "services", taxLabel: "Tax", clientName: "ABC LLC" })).toBe("Tax Proposal - ABC LLC");
+  });
+
   it("is \"CT Filing Proposal - <client>\", without characters Windows refuses", () => {
     expect(proposalFileBase("ABC LLC")).toBe("CT Filing Proposal - ABC LLC");
     expect(proposalFileBase('A/B: "C" Co.')).toBe("CT Filing Proposal - A B C Co");

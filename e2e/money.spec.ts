@@ -8,7 +8,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { logIn, supabaseConfigured } from "./helpers";
-import { createTestClient, testAdmin } from "./test-data";
+import { createTestClient, fillDocumentDetails, testAdmin } from "./test-data";
 
 test.skip(!supabaseConfigured, "Supabase is not configured in .env.local");
 
@@ -29,6 +29,7 @@ test("a proposal goes to accepted, then the advance invoice is raised and paid",
   const proposalId = /\/proposals\/([0-9a-f-]{36})/.exec(page.url())?.[1] ?? "";
   await expect(page.getByText(/FA-TAX-\d{4}-\d{4,}/).first()).toBeVisible();
 
+  await fillDocumentDetails(proposalId);
   await page.getByRole("button", { name: "Send to client" }).click();
   await expect(page.getByText(/^Marked as sent\./)).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Client accepted" }).click();

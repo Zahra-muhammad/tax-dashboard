@@ -32,11 +32,12 @@ export default async function ProposalPage({ params, searchParams }: PageProps<"
   if (needsError) throw needsError;
   const status = PROPOSAL_STATUS[p.status] ?? { label: p.status, tone: "grey" as const };
   const editable = p.status === "draft" || p.status === "pending_approval";
-  // CT return filing proposals use the approved design (PDF + PowerPoint) once it can be filled
-  // in; one sent before the design existed has no details and keeps its earlier PDF
+  // every proposal uses the approved design (PDF + PowerPoint; user, 29 Dec 2026); one sent
+  // before the design existed has no details and keeps its earlier A4 PDF
   const today = dubaiToday();
-  const doc = isCtFilingProposal(p.lines) ? proposalDocData(p, today) : null;
-  const design = doc && (editable || doc.ok) ? { ready: doc.ok, problems: doc.ok ? [] : doc.problems } : null;
+  const doc = proposalDocData(p, today);
+  const design = editable || doc.ok ? { ready: doc.ok, problems: doc.ok ? [] : doc.problems } : null;
+  const ctFiling = isCtFilingProposal(p.lines);
   const docValues = design ? detailsValues(resolveDocFields(p, today)) : null;
   const invoices = p.status === "accepted" ? rowsOf(await supabase.from("invoices").select("id, description, status, total_fils, raise_from").eq("proposal_id", id).is("archived_at", null).order("created_at")) : [];
 
@@ -103,6 +104,7 @@ export default async function ProposalPage({ params, searchParams }: PageProps<"
           ) : null}
         </Card>
 
+        <div className="space-y-5">
         {design && docValues ? (
           <Card>
             <CardHeader
@@ -116,15 +118,20 @@ export default async function ProposalPage({ params, searchParams }: PageProps<"
                   <ul className="mt-1 list-disc pl-5">{design.problems.map((m) => <li key={m}>{m}</li>)}</ul>
                 </FormMessage>
               ) : null}
-              {editable ? <DocumentDetailsForm id={id} values={docValues} /> : <DocumentDetailsView values={docValues} />}
+              {editable ? <DocumentDetailsForm id={id} values={docValues} ctFiling={ctFiling} /> : <DocumentDetailsView values={docValues} ctFiling={ctFiling} />}
             </div>
           </Card>
-        ) : (
+        ) : null}
+        {/* the CT filing wording is fixed; other proposals print each service's scope and the assumptions */}
+        {ctFiling && design ? null : (
           <Card>
-            <CardHeader title="Wording" subtitle={editable ? "Edit any sentence before sending." : "Locked once sent."} />
+            <CardHeader
+              title="Wording"
+              subtitle={editable ? (design ? "Each service's scope and the assumptions, as printed in the PDF and the PowerPoint." : "Edit any sentence before sending.") : "Locked once sent."}
+            />
             <div className="p-5">
               {editable ? (
-                <WordingForm id={id} wording={p.wording} services={p.lines.map((l) => ({ code: l.service.code, name: l.service.name }))} />
+                <WordingForm id={id} wording={p.wording} services={uniqueServices(p.lines)} documentOnly={design !== null} />
               ) : (
                 <div className="space-y-3 text-[13px]">
                   <p>{p.wording.intro}</p>
@@ -134,6 +141,7 @@ export default async function ProposalPage({ params, searchParams }: PageProps<"
             </div>
           </Card>
         )}
+        </div>
       </div>
     </>
   );
@@ -152,4 +160,11 @@ function detailsValues(f: ReturnType<typeof resolveDocFields>): DocumentDetailsV
     signatory_title: f.signatory_title ?? "",
     timeline: f.timeline ?? DEFAULT_TIMELINE,
   };
+}
+
+/** Each service once (a VAT return line can come 4 times), in the order of the lines. */
+function uniqueServices(lines: { service: { code: string; name: string } }[]): { code: string; name: string }[] {
+  const seen = new Map<string, string>();
+  for (const l of lines) if (!seen.has(l.service.code)) seen.set(l.service.code, l.service.name);
+  return [...seen].map(([code, name]) => ({ code, name }));
 }

@@ -18,7 +18,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { readWorkbook } from "../lib/import/excel";
 import { logIn, supabaseConfigured } from "./helpers";
-import { createTestClient, testAdmin } from "./test-data";
+import { createTestClient, fillDocumentDetails, testAdmin } from "./test-data";
 
 test.skip(!supabaseConfigured, "Supabase is not configured in .env.local");
 
@@ -40,6 +40,7 @@ async function acceptedProposal(page: Page, client: string, service: RegExp, fee
   await page.getByRole("button", { name: "Save and preview" }).click();
   await expect(page).toHaveURL(/\/proposals\/[0-9a-f-]{36}/, { timeout: 30_000 });
   const id = /\/proposals\/([0-9a-f-]{36})/.exec(page.url())?.[1] ?? "";
+  await fillDocumentDetails(id);
   await page.getByRole("button", { name: "Send to client" }).click();
   await expect(page.getByText(/^Marked as sent\./)).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Client accepted" }).click();

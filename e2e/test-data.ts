@@ -29,3 +29,15 @@ export async function createTestClient(base: string, fields: Record<string, unkn
   if (error || !data) throw new Error(`Couldn't create a test client: ${error?.message ?? "no row"}`);
   return { id: String(data.id), name };
 }
+
+/**
+ * The details a proposal's document prints that the client record doesn't hold. Every proposal
+ * needs them before "Send to client" (the PDF the client gets is made from them).
+ */
+export async function fillDocumentDetails(proposalId: string): Promise<void> {
+  const { error } = await testAdmin()
+    .from("proposals")
+    .update({ licence_authority: "Test Licensing Authority", licence_no: "TEST-LICENCE", business_activities: "General Trading", signatory_name: "Test Signatory", signatory_title: "Partner" })
+    .eq("id", proposalId);
+  if (error) throw new Error(`Couldn't fill in the document details: ${error.message}`);
+}

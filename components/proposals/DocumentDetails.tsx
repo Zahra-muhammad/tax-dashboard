@@ -30,7 +30,7 @@ const COLUMN_NAMES = ["Column 1", "Column 2", "Column 3"] as const;
  * Every box starts with what the download would print today; a yellow box still needs an
  * answer. Saved as shown. Read-only once the proposal is sent.
  */
-export function DocumentDetailsForm({ id, values }: { id: string; values: DocumentDetailsValues }) {
+export function DocumentDetailsForm({ id, values, ctFiling }: { id: string; values: DocumentDetailsValues; ctFiling: boolean }) {
   const [state, action, pending] = useActionState<ProposalState, FormData>(saveDocumentDetailsAction, {});
   const t = values.timeline;
   return (
@@ -51,9 +51,12 @@ export function DocumentDetailsForm({ id, values }: { id: string; values: Docume
         <Field label="Licence number" htmlFor="doc-licence">
           <Input id="doc-licence" name="licence_no" maxLength={100} defaultValue={values.licence_no} {...need(values.licence_no)} />
         </Field>
-        <Field label="Tax year" htmlFor="doc-year">
-          <Input id="doc-year" name="tax_year" inputMode="numeric" maxLength={4} defaultValue={values.tax_year} {...need(values.tax_year)} />
-        </Field>
+        {/* the tax year and the timeline are printed in the CT filing pages only */}
+        {ctFiling ? (
+          <Field label="Tax year" htmlFor="doc-year">
+            <Input id="doc-year" name="tax_year" inputMode="numeric" maxLength={4} defaultValue={values.tax_year} {...need(values.tax_year)} />
+          </Field>
+        ) : null}
         <Field label="Payment terms" htmlFor="doc-terms" hint="As printed under the fees.">
           <Input id="doc-terms" name="payment_terms_text" maxLength={100} defaultValue={values.payment_terms_text} {...need(values.payment_terms_text)} />
         </Field>
@@ -70,6 +73,7 @@ export function DocumentDetailsForm({ id, values }: { id: string; values: Docume
         </Field>
       </div>
 
+      {ctFiling ? (
       <fieldset className="space-y-3 rounded-[10px] border border-line p-4">
         <legend className="px-1 text-[12.5px] font-medium">Project timeline</legend>
         <Field label="Days to finish" htmlFor="doc-days" hint="The days in the timeline's sentence.">
@@ -104,6 +108,7 @@ export function DocumentDetailsForm({ id, values }: { id: string; values: Docume
           ))}
         </div>
       </fieldset>
+      ) : null}
 
       <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Saving…" : "Save document details"}</Button>
     </form>
@@ -111,18 +116,18 @@ export function DocumentDetailsForm({ id, values }: { id: string; values: Docume
 }
 
 /** Once sent: what the client received. */
-export function DocumentDetailsView({ values }: { values: DocumentDetailsValues }) {
+export function DocumentDetailsView({ values, ctFiling }: { values: DocumentDetailsValues; ctFiling: boolean }) {
   const t = values.timeline;
   const rows: [string, string][] = [
     ["Letter date", values.letter_date ? fmtDate(values.letter_date) : ""],
     ["Reference no", values.letter_ref],
     ["Licence authority", values.licence_authority],
     ["Licence number", values.licence_no],
-    ["Tax year", values.tax_year],
+    ...(ctFiling ? ([["Tax year", values.tax_year]] as [string, string][]) : []),
     ["Payment terms", values.payment_terms_text],
     ["Business activities", values.business_activities],
     ["Signed by", [values.signatory_name, values.signatory_title].filter(Boolean).join(", ")],
-    ["Timeline", `${t.days} days: ${t.rows.map((r) => r.label).join(", ")}`],
+    ...(ctFiling ? ([["Timeline", `${t.days} days: ${t.rows.map((r) => r.label).join(", ")}`]] as [string, string][]) : []),
   ];
   return (
     <dl className="grid gap-x-4 gap-y-2 text-[13px] sm:grid-cols-[150px_1fr]">

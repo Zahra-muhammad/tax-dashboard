@@ -3,6 +3,7 @@ import PptxGenJS from "pptxgenjs";
 import { imageData, type ImageName } from "./assets";
 import type { ProposalDocData } from "./data";
 import { BOT, C, CW, FONT, L, R, TOP, W } from "./layout";
+import { ASSUMPTION_COL, SCOPE_CARD, servicesPlan } from "./services-plan";
 import * as T from "./wording";
 
 /**
@@ -13,8 +14,12 @@ import * as T from "./wording";
  *   - images are read from proposal-template/ and passed as base64 data;
  *   - the 7 icons are PNGs rendered once (no sharp or react-icons when it runs);
  *   - the ABC LLC values come from ProposalDocData, the wording from ./wording.
+ * A proposal other than CT return filing (d.kind "services") keeps the cover, letter, contents,
+ * dividers, fees and terms, with its own service pages (services-plan.ts) in place of the CT
+ * filing pages.
  */
 export async function buildProposalPptx(d: ProposalDocData): Promise<Buffer> {
+  const plan = d.kind === "services" ? servicesPlan(d) : null;
   const pres = new PptxGenJS();
   // build-reference.js uses pres.shapes; pptxgenjs has it on the presentation, but its types
   // list it only under the PptxGenJS namespace
@@ -26,7 +31,7 @@ export async function buildProposalPptx(d: ProposalDocData): Promise<Buffer> {
 
   const footer: PptxGenJS.SlideMasterProps["objects"] = [
     { text: { text: T.FOOTER_LEFT, options: { x: L, y: 6.95, w: 4, h: 0.3, fontSize: 9, color: C.accent4, margin: 0, valign: "middle" } } },
-    { text: { text: T.FOOTER_CENTRE, options: { x: (W - 4) / 2, y: 6.95, w: 4, h: 0.3, fontSize: 9, color: C.accent4, align: "center", margin: 0, valign: "middle" } } },
+    { text: { text: plan ? plan.footer : T.FOOTER_CENTRE, options: { x: (W - 4) / 2, y: 6.95, w: 4, h: 0.3, fontSize: 9, color: C.accent4, align: "center", margin: 0, valign: "middle" } } },
   ];
   const slideNumber: PptxGenJS.SlideNumberProps = { x: R - 0.5, y: 6.95, w: 0.5, h: 0.3, margin: 0, valign: "middle", fontSize: 9, color: C.accent4, align: "right" };
 
@@ -64,6 +69,7 @@ export async function buildProposalPptx(d: ProposalDocData): Promise<Buffer> {
   });
 
   const ic = (name: ImageName) => imageData(name);
+  const finish = async () => (await pres.write({ outputType: "nodebuffer" })) as Buffer;
 
   // ---------- 1. cover ----------
   pres.addSection({ title: "Cover" });
@@ -98,7 +104,7 @@ export async function buildProposalPptx(d: ProposalDocData): Promise<Buffer> {
     ],
     { x: L, y: TOP, w: 11.6 - L, h: 0.45, fontSize: 14, margin: 0, valign: "middle", isTextBox: true },
   );
-  const [p1, p2, p3] = T.letterParagraphs(d.clientName);
+  const [p1, p2, p3] = plan ? plan.letter : T.letterParagraphs(d.clientName);
   s.addText(
     [
       { text: T.DEAR, options: { breakLine: true } },
@@ -141,7 +147,7 @@ export async function buildProposalPptx(d: ProposalDocData): Promise<Buffer> {
   s.addImage({ data: imageData("wordmark"), x: L, y: 0.6, w: 2.0, h: 0.522 });
   s.addText(T.CONTENTS_TITLE, { x: L, y: 1.6, w: 3.3, h: 1.4, fontSize: 34, bold: false, color: C.background1, margin: 0, isTextBox: true });
   let y = 1.68;
-  T.CONTENTS.forEach(([n, t, p]) => {
+  (plan ? plan.contents.rows : T.CONTENTS).forEach(([n, t, p]) => {
     s.addShape(shapes.OVAL, { x: 5.15, y: y + 0.06, w: 0.42, h: 0.42, fill: { color: C.accent5 }, line: { color: C.accent5 }, objectName: "toc-dot-" + n });
     s.addText(n, { x: 5.15, y: y + 0.06, w: 0.42, h: 0.42, fontSize: 14, bold: true, color: C.accent1, align: "center", valign: "middle", margin: 0, isTextBox: true });
     s.addText(t, { x: 5.85, y, w: 5.2, h: 0.54, fontSize: 17, bold: true, color: C.text2, valign: "middle", margin: 0, isTextBox: true });
@@ -149,7 +155,7 @@ export async function buildProposalPptx(d: ProposalDocData): Promise<Buffer> {
     s.addShape(shapes.LINE, { x: 5.15, y: y + 0.57, w: R - 5.15, h: 0, line: { color: C.accent5, width: 0.75 }, objectName: "toc-rule-" + n });
     y += 0.58;
   });
-  T.CONTENTS_ANNEXURES.forEach(([t, p]) => {
+  (plan ? plan.contents.annexures : T.CONTENTS_ANNEXURES).forEach(([t, p]) => {
     s.addText(t, { x: 5.85, y: y + 0.08, w: 5.2, h: 0.34, fontSize: 13, color: C.text1, valign: "middle", margin: 0, isTextBox: true });
     s.addText(p, { x: R - 0.8, y: y + 0.08, w: 0.8, h: 0.34, fontSize: 13, color: C.accent4, align: "right", valign: "middle", margin: 0, isTextBox: true });
     y += 0.34;
@@ -162,11 +168,50 @@ export async function buildProposalPptx(d: ProposalDocData): Promise<Buffer> {
     dv.addText(title, { placeholder: "title" });
   };
 
+  /** The fees page(s) and the terms, after their divider (both kinds of proposal). */
+  function feesAndTerms(num: string, headers: readonly [string, string, string], ownPage: boolean) {
+    divider(num, T.DIVIDERS.fees[1], "Professional Fees");
+    s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Professional Fees" });
+    s.addText(T.FEES_TITLE, { placeholder: "title" });
+    s.addText(T.FEES_INTRO, { x: L, y: TOP, w: CW, h: 1.7, fontSize: 13, color: C.text1, margin: 0, valign: "top", isTextBox: true });
+    if (ownPage) {
+      // more lines than fit under the paragraph: the table on the next page, at the top
+      s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Professional Fees" });
+      s.addText(T.FEES_TITLE, { placeholder: "title" });
+    }
+    const hdr = (t: string, al?: "right"): PptxGenJS.TableCell => ({ text: t, options: { bold: true, color: C.background1, fill: { color: C.accent1 }, align: al ?? "left" } });
+    const { lines, vatRate, vatAmount, totalAmount, paymentTerms } = d.fees;
+    const rows: PptxGenJS.TableRow[] = [
+      [hdr(headers[0]), hdr(headers[1], "right"), hdr(headers[2])],
+      ...lines.map((l, i): PptxGenJS.TableRow =>
+        i === 0
+          ? [{ text: l.service }, { text: l.amount, options: { align: "right" } }, { text: paymentTerms, options: { rowspan: lines.length + 2, valign: "middle" } }]
+          : [{ text: l.service }, { text: l.amount, options: { align: "right" } }],
+      ),
+      [{ text: T.vatRow(vatRate) }, { text: vatAmount, options: { align: "right" } }],
+      [
+        { text: T.totalRow(vatRate), options: { bold: true, fill: { color: C.accent5 } } },
+        { text: totalAmount, options: { bold: true, align: "right", fill: { color: C.accent5 } } },
+      ],
+    ];
+    s.addTable(rows, { x: L, y: ownPage ? TOP : TOP + 2.0, w: CW, colW: [CW / 2, CW / 4, CW / 4], rowH: 0.5, fontSize: 14, color: C.text1, fill: { color: "FFFFFF" }, valign: "middle", border: { type: "solid", pt: 0.75, color: C.accent5 }, margin: [0, 0.15, 0, 0.15] });
+
+    s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Professional Fees" });
+    s.addText(T.FEES_TITLE, { placeholder: "title" });
+    const tcol = (items: readonly string[], x0: number, start: number) =>
+      s.addText(
+        items.map((t, i) => ({ text: t, options: { bullet: { type: "number" as const, numberStartAt: start }, breakLine: i < items.length - 1 } })),
+        { x: x0, y: TOP, w: (CW - 0.5) / 2, h: BOT - TOP, fontSize: 12, color: C.text1, margin: 0, valign: "top", paraSpaceAfter: 9, isTextBox: true },
+      );
+    tcol(T.TERMS.slice(0, 4), L, 1);
+    tcol(T.TERMS.slice(4), L + (CW - 0.5) / 2 + 0.5, 5);
+  }
+
   // ---------- 5-6. requirements ----------
   divider(T.DIVIDERS.requirements[0], T.DIVIDERS.requirements[1], "Your Requirements");
   s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Your Requirements" });
   s.addText(T.REQUIREMENTS_TITLE, { placeholder: "title" });
-  const card = (x: number, w: number, iconData: string, head: string, items: string[], h = BOT - TOP) => {
+  const card = (x: number, w: number, iconData: string, head: string, items: readonly string[], h = BOT - TOP) => {
     s.addShape(shapes.ROUNDED_RECTANGLE, { x, y: TOP, w, h, fill: { color: "FFFFFF", transparency: 30 }, line: { color: "FFFFFF", transparency: 100 }, rectRadius: 0.16, objectName: "card-" + head });
     s.addShape(shapes.OVAL, { x: x + 0.35, y: TOP + 0.35, w: 0.6, h: 0.6, fill: { color: C.accent5 }, line: { color: C.accent5 }, objectName: "icon-bg-" + head });
     s.addImage({ data: iconData, x: x + 0.5, y: TOP + 0.5, w: 0.3, h: 0.3 });
@@ -176,7 +221,33 @@ export async function buildProposalPptx(d: ProposalDocData): Promise<Buffer> {
       { x: x + 0.35, y: TOP + 1.25, w: w - 0.7, h: h - 1.55, fontSize: 14, color: C.text1, margin: 0, valign: "top", paraSpaceAfter: 10, isTextBox: true },
     );
   };
-  card(L, (CW - 0.3) / 2, ic("building"), T.UNDERSTANDING_HEAD, T.understanding({ client: d.clientName, authority: d.licenceAuthority, licenceNo: d.licenceNo, activities: d.businessActivities, taxYear: d.taxYear }));
+  const understanding = T.understanding({ client: d.clientName, authority: d.licenceAuthority, licenceNo: d.licenceNo, activities: d.businessActivities, taxYear: d.taxYear });
+  if (plan) {
+    // other services: the client sentences (not the CT filing one), and the services asked for
+    card(L, (CW - 0.3) / 2, ic("building"), T.UNDERSTANDING_HEAD, understanding.slice(0, 2));
+    card(L + (CW - 0.3) / 2 + 0.3, (CW - 0.3) / 2, ic("check"), T.SOLUTION_HEAD, d.services.map((x) => x.name));
+
+    divider(T.SERVICES_DIVIDERS.scope[0], T.SERVICES_DIVIDERS.scope[1], "Scope of Work");
+    for (const page of plan.scopePages) {
+      s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Scope of Work" });
+      s.addText(page.title, { placeholder: "title", fontSize: page.titleSize });
+      card(SCOPE_CARD.x, SCOPE_CARD.w, ic("file"), T.SCOPE_OF_WORK, page.items, SCOPE_CARD.h);
+    }
+    for (const page of plan.assumptionPages) {
+      s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Scope of Work" });
+      s.addText(T.ASSUMPTIONS_TITLE, { placeholder: "title" });
+      const column = (items: string[], x0: number, start: number) =>
+        s.addText(
+          items.map((t, i) => ({ text: t, options: { bullet: { type: "number" as const, numberStartAt: start }, breakLine: i < items.length - 1 } })),
+          { x: x0, y: TOP, w: ASSUMPTION_COL.w, h: ASSUMPTION_COL.h, fontSize: ASSUMPTION_COL.size, color: C.text1, margin: 0, valign: "top", paraSpaceAfter: ASSUMPTION_COL.spaceAfter, isTextBox: true },
+        );
+      column(page.left, L, page.start);
+      if (page.right.length) column(page.right, L + ASSUMPTION_COL.w + 0.5, page.start + page.left.length);
+    }
+    feesAndTerms(T.SERVICES_DIVIDERS.fees[0], plan.feeHeaders, plan.tableOnOwnPage);
+    return finish();
+  }
+  card(L, (CW - 0.3) / 2, ic("building"), T.UNDERSTANDING_HEAD, understanding);
   card(L + (CW - 0.3) / 2 + 0.3, (CW - 0.3) / 2, ic("check"), T.SOLUTION_HEAD, T.solution(d.taxYear));
 
   // ---------- 7-9. methodology ----------
@@ -264,37 +335,7 @@ export async function buildProposalPptx(d: ProposalDocData): Promise<Buffer> {
   );
 
   // ---------- 12-14. fees ----------
-  divider(T.DIVIDERS.fees[0], T.DIVIDERS.fees[1], "Professional Fees");
-  s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Professional Fees" });
-  s.addText(T.FEES_TITLE, { placeholder: "title" });
-  s.addText(T.FEES_INTRO, { x: L, y: TOP, w: CW, h: 1.7, fontSize: 13, color: C.text1, margin: 0, valign: "top", isTextBox: true });
-  const hdr = (t: string, al?: "right"): PptxGenJS.TableCell => ({ text: t, options: { bold: true, color: C.background1, fill: { color: C.accent1 }, align: al ?? "left" } });
-  const { lines, vatRate, vatAmount, totalAmount, paymentTerms } = d.fees;
-  const rows: PptxGenJS.TableRow[] = [
-    [hdr(T.FEE_HEADERS[0]), hdr(T.FEE_HEADERS[1], "right"), hdr(T.FEE_HEADERS[2])],
-    ...lines.map((l, i): PptxGenJS.TableRow =>
-      i === 0
-        ? [{ text: l.service }, { text: l.amount, options: { align: "right" } }, { text: paymentTerms, options: { rowspan: lines.length + 2, valign: "middle" } }]
-        : [{ text: l.service }, { text: l.amount, options: { align: "right" } }],
-    ),
-    [{ text: T.vatRow(vatRate) }, { text: vatAmount, options: { align: "right" } }],
-    [
-      { text: T.totalRow(vatRate), options: { bold: true, fill: { color: C.accent5 } } },
-      { text: totalAmount, options: { bold: true, align: "right", fill: { color: C.accent5 } } },
-    ],
-  ];
-  s.addTable(rows, { x: L, y: TOP + 2.0, w: CW, colW: [CW / 2, CW / 4, CW / 4], rowH: 0.5, fontSize: 14, color: C.text1, fill: { color: "FFFFFF" }, valign: "middle", border: { type: "solid", pt: 0.75, color: C.accent5 }, margin: [0, 0.15, 0, 0.15] });
+  feesAndTerms(T.DIVIDERS.fees[0], T.FEE_HEADERS, false);
 
-  s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Professional Fees" });
-  s.addText(T.FEES_TITLE, { placeholder: "title" });
-  const tcol = (items: readonly string[], x0: number, start: number) =>
-    s.addText(
-      items.map((t, i) => ({ text: t, options: { bullet: { type: "number" as const, numberStartAt: start }, breakLine: i < items.length - 1 } })),
-      { x: x0, y: TOP, w: (CW - 0.5) / 2, h: BOT - TOP, fontSize: 12, color: C.text1, margin: 0, valign: "top", paraSpaceAfter: 9, isTextBox: true },
-    );
-  tcol(T.TERMS.slice(0, 4), L, 1);
-  tcol(T.TERMS.slice(4), L + (CW - 0.5) / 2 + 0.5, 5);
-
-  const out = await pres.write({ outputType: "nodebuffer" });
-  return out as Buffer;
+  return finish();
 }

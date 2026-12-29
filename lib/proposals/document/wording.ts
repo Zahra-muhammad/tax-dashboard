@@ -1,5 +1,5 @@
 /**
- * The CT filing proposal's wording. FIXED: every sentence comes word for word from FinApt's
+ * The proposal's wording. FIXED: every sentence comes word for word from FinApt's
  * standard proposal (proposal-template/reference/original-wording-ABC-LLC.md), with the
  * capitals of build-reference.js where DESIGN.md records an approved difference. Only the
  * values passed in (client name, licence, tax year, …) change. Never reword, shorten, re-case
@@ -9,6 +9,8 @@
 
 export const FOOTER_LEFT = "Strictly Private and Confidential";
 export const FOOTER_CENTRE = "Proposal for Corporate Tax Related Services";
+/** Other proposals: the same line with their tax ("VAT", or "Tax" for more than one). */
+export const footerCentre = (taxLabel: string) => `Proposal for ${taxLabel} Related Services`;
 
 // 1. cover
 export const COVER_TITLE = "PROPOSAL FOR TAX RELATED SERVICES";
@@ -25,6 +27,14 @@ export const letterParagraphs = (client: string): [string, string, string] => [
   "We appreciate the opportunity to submit our proposal in connection with providing the aforementioned services (“Assignment”) for your consideration. We understand that the management of the company is looking for Tax-related Services. Given our firm's vast experience in fulfilling such engagements, we are pleased to submit our proposal. We look forward to taking this assignment and carrying it out well in time as practically possible for a mutually productive and long-lasting relationship.",
   "We would like to apprise you that FinApt offers a comprehensive range of auditing and financial consultancy services carefully structured to cater to specific needs. With clients across the MENA region, our professionals have an in-depth knowledge of country-specific legislative and regulatory requirements. What makes us stand out is our professionalism and due diligence. We are confident that our rich experience within the region in providing exceptional professional services to our clients will result in valuable and cost-effective service for your assignment under consideration.",
 ];
+/**
+ * Other proposals (user, 29 Dec 2026): the same three paragraphs, with the services named
+ * where the CT filing letter says "CIT filing".
+ */
+export const letterParagraphsFor = (client: string, services: string): [string, string, string] => {
+  const [p1, p2, p3] = letterParagraphs(client);
+  return [p1.replace("to undertake CIT filing services", `to undertake ${services} services`), p2, p3];
+};
 export const CLOSING: [string, string, string] = [
   "We look forward to your valued confirmation as we consider it a privilege to be professionally associated with you and your organization.",
   "We assure you of our best services",
@@ -50,12 +60,38 @@ export const CONTENTS_ANNEXURES: [string, string][] = [
   ["Annexures 4: Terms and Conditions", "37"],
 ];
 
+/**
+ * Other proposals: their own sections, numbered the same way. "Our Team" and the Annexures
+ * follow this file's last page as they follow page 14 in the approved contents (15, 22, …).
+ */
+export function servicesContents(pages: { requirements: number; scope: number; fees: number; last: number }): {
+  rows: [string, string, string][];
+  annexures: [string, string][];
+} {
+  const n = pages.last;
+  return {
+    rows: [
+      ["1", "Your Requirements", String(pages.requirements)],
+      ["2", "Scope of Work", String(pages.scope)],
+      ["3", "Professional Fees", String(pages.fees)],
+      ["4", "Our Team", String(n + 1)],
+      ["5", "Annexures", String(n + 8)],
+    ],
+    annexures: CONTENTS_ANNEXURES.map(([t], i): [string, string] => [t, String(n + [9, 11, 15, 23][i]!)]),
+  };
+}
+
 // section dividers
 export const DIVIDERS = {
   requirements: ["01", "Your Requirements"],
   methodology: ["02", "Proposed Methodology"],
   timeline: ["03", "Project Timeline"],
   fees: ["04", "Professional Fees"],
+} as const;
+export const SERVICES_DIVIDERS = {
+  requirements: ["01", "Your Requirements"],
+  scope: ["02", "Scope of Work"],
+  fees: ["03", "Professional Fees"],
 } as const;
 
 // 6. your requirements
@@ -126,6 +162,8 @@ export const FEES_TITLE = "Professional Fees";
 export const FEES_INTRO =
   "Our professional fees for the services are computed based on the scope of services, degree of responsibility and skill involved, our estimate of the time required, the deliverables to be given under the Assignment, and the level of experience required of the staff concerned. This considers the time necessarily spent on the Assignment by our Partners, Directors, Managers, Senior & Junior Consultants, and their sub-ordinate staff. Further, in view to maintain our relationship with your esteemed organization, we are pleased to offer the services at a discount.";
 export const FEE_HEADERS: [string, string, string] = ["Corporate Tax Services", "Proposed Fee (AED)", "Payment Terms"];
+/** Other proposals: "VAT Services", "Tax Services"; Corporate Tax gives the approved heading. */
+export const feeHeaders = (taxLabel: string): [string, string, string] => [`${taxLabel} Services`, FEE_HEADERS[1], FEE_HEADERS[2]];
 export const vatRow = (rate: string) => `VAT @ ${rate}`;
 export const totalRow = (rate: string) => `TOTAL (Including VAT ${rate})`;
 export const TERMS = [

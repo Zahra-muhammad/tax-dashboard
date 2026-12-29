@@ -1,7 +1,5 @@
 "use server";
 
-import { renderToBuffer } from "@react-pdf/renderer";
-import { createElement } from "react";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -16,20 +14,11 @@ import { fmtDate } from "@/lib/format";
 import { friendlyError, logError } from "@/lib/log-error";
 import { emailNotificationsSoon } from "@/lib/notifications/deliver";
 import { parseAedToFils } from "@/lib/money";
-import { ProposalPdf } from "@/lib/pdf/ProposalPdf";
 import { buildProposalPdf } from "@/lib/proposals/document/build-pdf";
-import {
-  isCtFilingProposal,
-  proposalDocData,
-  proposalFileBase,
-  timelineSchema,
-  type ProposalDocData,
-  type ProposalDocFields,
-  type ProposalTimeline,
-} from "@/lib/proposals/document/data";
+import { documentFileBase, proposalDocData, timelineSchema, type ProposalTimeline } from "@/lib/proposals/document/data";
 import { buildAcceptPlan, needsApproval } from "@/lib/proposals/plan";
 import { createClient } from "@/lib/supabase/server";
-import { addDays, dubaiToday, formatDate, isIsoDate } from "@/lib/tax-rules/dates";
+import { addDays, dubaiToday, isIsoDate } from "@/lib/tax-rules/dates";
 import { intValue, ruleInForce } from "@/lib/tax-rules/rules";
 
 export interface ProposalState {
@@ -155,7 +144,7 @@ export async function saveWordingAction(_prev: ProposalState, formData: FormData
   const { error } = await supabase.from("proposals").update({ body_overrides: overrides }).eq("id", id).in("status", ["draft", "pending_approval"]);
   if (error) return { error: friendlyError(error) };
   revalidatePath(`/proposals/${id}`);
-  return { ok: true, message: "Wording saved. Preview the PDF to check it." };
+  return { ok: true, message: "Wording saved. Download the PDF to check it." };
 }
 
 // Who hears about it (the Head: waiting for approval; the author: approved; author, account owner
@@ -261,8 +250,8 @@ export async function saveDocumentDetailsAction(_prev: ProposalState, formData: 
 
 /**
  * "Send to client": the PDF goes with the email (nothing is sent while EMAIL_LIVE is off).
- * A CT return filing proposal is sent in the approved design: its document details are saved
- * in the same step, so what the client received never changes (the database guards them).
+ * It is the approved design; the document details are saved in the same step, so what the
+ * client received never changes (the database guards them).
  */
 export async function sendToClientAction(id: string): Promise<ProposalState> {
   await getCurrentUser();
@@ -270,18 +259,13 @@ export async function sendToClientAction(id: string): Promise<ProposalState> {
   const pid = z.uuid().parse(id);
   const before = await loadFullProposal(supabase, pid);
   if (!before) return { error: "Proposal not found." };
-  const design = isCtFilingProposal(before.lines);
-  let doc: ProposalDocData | null = null;
-  let docFields: ProposalDocFields | null = null;
-  if (design) {
-    const built = proposalDocData(before, dubaiToday());
-    if (!built.ok) return { error: `Not sent. ${built.problems.join(" ")}` };
-    doc = built.data;
-    docFields = built.fields;
-  }
+  // every proposal is sent in the approved design (user, 29 Dec 2026)
+  const built = proposalDocData(before, dubaiToday());
+  if (!built.ok) return { error: `Not sent. ${built.problems.join(" ")}` };
+  const doc = built.data;
   const { data: sent, error } = await supabase
     .from("proposals")
-    .update({ status: "sent", ...(docFields ?? {}) })
+    .update({ status: "sent", ...built.fields })
     .eq("id", pid)
     .eq("status", "draft")
     .select("id")
@@ -291,11 +275,9 @@ export async function sendToClientAction(id: string): Promise<ProposalState> {
   const p = await loadFullProposal(supabase, pid);
   if (!p || p.status !== "sent") return { error: "The proposal couldn't be sent. Is it approved?" };
   try {
-    const pdf = doc
-      ? await buildProposalPdf(doc)
-      : await renderToBuffer(createElement(ProposalPdf, { p, issuedOn: formatDate(dubaiToday()) }) as Parameters<typeof renderToBuffer>[0]);
+    const pdf = await buildProposalPdf(doc);
     const path = `proposals/${pid}/${p.ref_no}.pdf`;
-    const fileName = doc ? `${proposalFileBase(doc.clientName)}.pdf` : `${p.ref_no}.pdf`;
+    const fileName = `${documentFileBase(doc)}.pdf`;
     await supabase.storage.from(DOCUMENT_BUCKET).upload(path, new Uint8Array(pdf), { contentType: "application/pdf", upsert: false });
     const result = await queueClientEmail(supabase, {
       templateKey: "proposal",

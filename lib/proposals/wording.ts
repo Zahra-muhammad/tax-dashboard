@@ -31,9 +31,17 @@ export const PAYMENT_TERM_TEXT: Record<PaymentTerm, string> = {
   retainer: "Fees are invoiced on the same date each period for as long as the engagement runs.",
 };
 
+/**
+ * The app's own stand-in sentences, used when Settings → Services has nothing written. The A4
+ * proposal prints them; the approved design doesn't (its wording comes only from FinApt).
+ */
+export const STANDARD_ASSUMPTION = "Our fees assume the information you give us is complete and accurate, and is provided on time.";
+export const STANDARD_EXCLUSION = "Anything not listed in the scope above is excluded and would be quoted separately.";
+export const standardScope = (serviceName: string) => `${serviceName}, as described in this proposal.`;
+
 export function defaultWording(clientName: string, term: PaymentTerm, services: WordingService[]): Wording {
   const scope: Record<string, string> = {};
-  for (const s of services) scope[s.code] = s.scope_text?.trim() || `${s.name}, as described in this proposal.`;
+  for (const s of services) scope[s.code] = s.scope_text?.trim() || standardScope(s.name);
   const join = (k: "assumptions_text" | "exclusions_text") =>
     services
       .map((s) => s[k]?.trim())
@@ -42,8 +50,8 @@ export function defaultWording(clientName: string, term: PaymentTerm, services: 
   return {
     intro: `Thank you for the opportunity to support ${clientName}. This proposal sets out the services we will provide, the documents we will need from you, and our fees.`,
     scope,
-    assumptions: join("assumptions_text") || "Our fees assume the information you give us is complete and accurate, and is provided on time.",
-    exclusions: join("exclusions_text") || "Anything not listed in the scope above is excluded and would be quoted separately.",
+    assumptions: join("assumptions_text") || STANDARD_ASSUMPTION,
+    exclusions: join("exclusions_text") || STANDARD_EXCLUSION,
     payment_terms: PAYMENT_TERM_TEXT[term],
     closing: "To accept this proposal, please reply to this email. We look forward to working with you.",
   };

@@ -12,11 +12,24 @@ import { formatAedAmount } from "../../money";
 import { daysInMonth, isIsoDate, type IsoDate } from "../../tax-rules/dates";
 import { formatBasisPoints } from "../../tax-rules/format";
 import { PAYMENT_TERM_LABELS, type PaymentTerm } from "../plan";
+import { STANDARD_ASSUMPTION, STANDARD_EXCLUSION, standardScope } from "../wording";
 
-/** The service this design is written for: CT-1.4 Corporate Tax Return Preparation & Filing. */
+/** The service the approved wording is written for: CT-1.4 Corporate Tax Return Preparation & Filing. */
 export const CT_FILING_SERVICE = "CT-1.4";
-/** The fees page has room for this many fee lines (each adds a 0.5 in row; a 4th reaches the footer). */
+/** The fees page has room for this many fee lines under its paragraph (a 4th reaches the footer). */
 export const MAX_FEE_LINES = 3;
+/** Other proposals: more lines move the table to a page of its own, which holds this many. */
+export const MAX_FEE_LINES_SERVICES = 8;
+
+/**
+ * ct_filing: the approved CT return filing proposal, word for word (14 pages).
+ * services: any other proposal in the same design (user, 29 Dec 2026): the general pages word
+ * for word, and each service's own scope from the proposal's wording (Settings → Services,
+ * editable per proposal) instead of the CT filing pages.
+ */
+export type DocKind = "ct_filing" | "services";
+/** "Corporate Tax", "VAT", or "Tax" when the services are of more than one tax. */
+export type TaxLabel = "Corporate Tax" | "VAT" | "Tax";
 
 export interface TimelineRow {
   label: string;
@@ -35,6 +48,13 @@ export interface ProposalTimeline {
 }
 
 export interface ProposalDocData {
+  kind: DocKind;
+  /** Footer and fee table: "Proposal for <label> Related Services", "<label> Services". */
+  taxLabel: TaxLabel;
+  /** services: one entry per service, in the order of the fee lines; its scope as bullet points. */
+  services: { name: string; scope: string[] }[];
+  /** services: the proposal's assumptions, then its exclusions, one per line. */
+  assumptions: string[];
   clientName: string;
   /** "FinApt/Tax/2612/0082" */
   referenceNo: string;
@@ -107,9 +127,11 @@ export interface ProposalDocSource {
     financial_year_end_month: number | null;
     financial_year_end_day: number | null;
   };
-  lines: { description: string; line_total_fils: number; service: { code: string } }[];
+  lines: { description: string; line_total_fils: number; service: { code: string; name?: string; tax?: string } }[];
   /** Settings → General: who signs by default. */
   signatoryDefaults: { name: string | null; title: string | null };
+  /** The proposal's wording (lib/proposals/wording.ts): only proposals other than CT filing use it. */
+  wording?: { scope: Record<string, string>; assumptions: string; exclusions: string };
 }
 
 /** The document fields as stored on the proposal (columns of the same names). */
@@ -139,7 +161,7 @@ export const DOC_FIELD_LABELS: Record<keyof ProposalDocFields, string> = {
   signatory_title: "Signatory title",
 };
 
-/** Only proposals for CT return filing get this design: its wording is about nothing else. */
+/** Only proposals for CT return filing get the approved CT filing pages: their wording is about nothing else. */
 export function isCtFilingProposal(lines: { service: { code: string } }[]): boolean {
   return lines.length > 0 && lines.every((l) => l.service.code === CT_FILING_SERVICE);
 }
@@ -221,15 +243,18 @@ const withoutFinalStop = (s: string) => s.replace(/[.\s]+$/, "");
 /** Builds the document's data from a proposal, or says what is missing. */
 export function proposalDocData(src: ProposalDocSource, today: IsoDate): ProposalDocResult {
   const problems: string[] = [];
-  if (!isCtFilingProposal(src.lines)) {
-    problems.push(`This design is for CT return filing proposals only: every line must be ${CT_FILING_SERVICE} (Corporate Tax Return Preparation & Filing).`);
-  }
-  if (src.lines.length > MAX_FEE_LINES) {
-    problems.push(`The fees page has room for ${MAX_FEE_LINES} fee lines; this proposal has ${src.lines.length}.`);
+  const kind: DocKind = isCtFilingProposal(src.lines) ? "ct_filing" : "services";
+  const maxLines = kind === "ct_filing" ? MAX_FEE_LINES : MAX_FEE_LINES_SERVICES;
+  if (src.lines.length === 0) problems.push("Add a service first.");
+  if (src.lines.length > maxLines) {
+    problems.push(`The fees page has room for ${maxLines} fee lines; this proposal has ${src.lines.length}.`);
   }
   if (src.timeline !== null && src.timeline !== undefined && !parseTimeline(src.timeline)) problems.push("The saved timeline can't be read. Save the timeline again.");
   const f = resolveDocFields(src, today);
-  const missing = (Object.keys(DOC_FIELD_LABELS) as (keyof ProposalDocFields)[]).filter((k) => f[k] === null).map((k) => DOC_FIELD_LABELS[k]);
+  // the tax year and the timeline are only printed in the CT filing pages (and always have a ready-made value)
+  const missing = (Object.keys(DOC_FIELD_LABELS) as (keyof ProposalDocFields)[])
+    .filter((k) => f[k] === null && (kind === "ct_filing" || (k !== "tax_year" && k !== "timeline")))
+    .map((k) => DOC_FIELD_LABELS[k]);
   if (missing.length) problems.push(`Fill in: ${missing.join(", ")}.`);
   if (problems.length) return { ok: false, problems };
 
@@ -244,6 +269,10 @@ export function proposalDocData(src: ProposalDocSource, today: IsoDate): Proposa
     ok: true,
     fields: f,
     data: {
+      kind,
+      taxLabel: kind === "ct_filing" ? "Corporate Tax" : taxLabel(src.lines),
+      services: kind === "ct_filing" ? [] : serviceScopes(src),
+      assumptions: kind === "ct_filing" ? [] : writtenAssumptions(src),
       clientName: src.client.legal_name.trim(),
       referenceNo: need(f.letter_ref),
       letterDate: letterDateText(letterDate),
@@ -265,15 +294,64 @@ export function proposalDocData(src: ProposalDocSource, today: IsoDate): Proposa
   };
 }
 
+/** The written lines of a text box, each a bullet point (a typed "- " or "• " in front is dropped). */
+export function textLines(text: string | null | undefined): string[] {
+  return (text ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(/^[-•*]\s+/, "").trim())
+    .filter(Boolean);
+}
+
+function taxLabel(lines: ProposalDocSource["lines"]): TaxLabel {
+  const taxes = new Set(lines.map((l) => l.service.tax ?? ""));
+  if (taxes.size === 1 && taxes.has("CT")) return "Corporate Tax";
+  if (taxes.size === 1 && taxes.has("VAT")) return "VAT";
+  return "Tax";
+}
+
+/**
+ * The proposal's assumptions, then its exclusions, without the app's stand-in sentences: when
+ * nothing is written, the "Assumptions and Limitations" page is left out (user, 29 Dec 2026).
+ */
+function writtenAssumptions(src: ProposalDocSource): string[] {
+  const standard = new Set([STANDARD_ASSUMPTION, STANDARD_EXCLUSION]);
+  return [...textLines(src.wording?.assumptions), ...textLines(src.wording?.exclusions)].filter((l) => !standard.has(l));
+}
+
+/** Each service once, in the order of the fee lines, with its scope (the proposal's wording; nothing written = its name). */
+function serviceScopes(src: ProposalDocSource): { name: string; scope: string[] }[] {
+  const seen = new Set<string>();
+  const out: { name: string; scope: string[] }[] = [];
+  for (const l of src.lines) {
+    if (seen.has(l.service.code)) continue;
+    seen.add(l.service.code);
+    const name = (l.service.name ?? l.description).trim();
+    const scope = textLines(src.wording?.scope[l.service.code]).filter((t) => t !== standardScope(name));
+    out.push({ name, scope: scope.length ? scope : [name] });
+  }
+  return out;
+}
+
+/** "A", "A and B", "A, B and C": the services named in the letter. */
+export function listOfNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 /** "CT Filing Proposal - ABC LLC": the downloaded file's name, without characters Windows refuses. */
-export function proposalFileBase(clientName: string): string {
+export function proposalFileBase(clientName: string, prefix = "CT Filing Proposal"): string {
   const safe = clientName
     .replace(/[\\/:*?"<>|]/g, " ")
     .replace(/\p{Cc}/gu, "")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/[. ]+$/, "");
-  return `CT Filing Proposal - ${safe || "Client"}`;
+  return `${prefix} - ${safe || "Client"}`;
+}
+
+/** The file's name: "CT Filing Proposal - ABC LLC" for CT filing, else "VAT Proposal - …" / "Corporate Tax Proposal - …" / "Tax Proposal - …". */
+export function documentFileBase(d: Pick<ProposalDocData, "kind" | "taxLabel" | "clientName">): string {
+  return proposalFileBase(d.clientName, d.kind === "ct_filing" ? "CT Filing Proposal" : `${d.taxLabel} Proposal`);
 }
 
 /** Content-Disposition for a download whose name may hold non-English letters (RFC 6266). */

@@ -13,10 +13,12 @@ Build a proposal, send it to the client and follow the answer. When the client a
 6. Press “Save and preview”.
 
 ## How to send a proposal to the client
-Open the proposal, check it with “Preview PDF”, and press “Send to client”. If a fee is below the minimum, press “Send for approval” first: the Head of department must approve it.
+Open the proposal, fill in “Document details”, check it with “Download PDF”, and press “Send to client”. If a fee is below the minimum, press “Send for approval” first: the Head of department must approve it.
 
-## How to download a CT return filing proposal as a PDF or PowerPoint
-A proposal whose only service is the Corporate Tax return filing uses FinApt's approved design. Its wording is fixed, so there is no “Wording” box. Instead, fill in the yellow boxes under “Document details” (for example the licence authority and the business activities) and press “Save document details”. Then press “Download PDF” or “Download PowerPoint”. “Send to client” emails the same PDF, and after that the details are locked.
+## How to download a proposal as a PDF or PowerPoint
+Every proposal uses FinApt's approved design. Fill in the yellow boxes under “Document details” (for example the licence authority and the business activities) and press “Save document details”. Then press “Download PDF” or “Download PowerPoint”. “Send to client” emails the same PDF, and after that the details are locked.
+
+A proposal whose only service is the Corporate Tax return filing uses the approved wording as it is, so there is no “Wording” box. For other services, each service gets its own “Scope of Work” page from the scope written under “Wording” (one step a line), and the assumptions and exclusions are printed after them (that page is left out when none are written). Older proposals that were sent before this design keep their first PDF, under “Preview PDF”.
 
 ## How to approve a proposal
 Only the Head of department and the Admin can do this. Open Team, look at the list that waits for approval, open the proposal and press “Approve”.
