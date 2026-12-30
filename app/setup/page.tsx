@@ -14,7 +14,7 @@ export default function SetupPage() {
     <AuthCard title="Setup needed" subtitle="The app isn't connected to Supabase yet.">
       <ol className="list-decimal space-y-2 pl-5 text-[13px] text-muted">
         <li>
-          Copy <code>.env.example</code> to <code>.env.local</code>.
+          Make a file called <code>.env.local</code> with the values listed in the README (section 1.2).
         </li>
         <li>Fill in the Supabase URL, keys and database connection string.</li>
         <li>

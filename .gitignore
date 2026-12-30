@@ -7,10 +7,10 @@ out/
 next-env.d.ts
 *.tsbuildinfo
 
-# env files: secrets live in .env.local and are never committed
+# env files: secrets live in .env.local and are never committed (no example file either:
+# README 1.2 lists the names)
 .env
-.env*.local
-!.env.example
+.env*
 
 # npm run backup: client data, never in Git
 FinApt backups/

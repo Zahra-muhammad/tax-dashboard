@@ -28,7 +28,7 @@ export function requireEnv(...names: string[]): Record<string, string> {
     else out[name] = value;
   }
   if (missing.length > 0) {
-    console.error(`\nMissing in ${envFileName()}: ${missing.join(", ")}\nCopy .env.example to ${envFileName()} and fill them in (see README).\n`);
+    console.error(`\nMissing in ${envFileName()}: ${missing.join(", ")}\nAdd them to ${envFileName()} (the list is in README, section 1.2).\n`);
     process.exit(1);
   }
   return out;

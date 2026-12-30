@@ -7,7 +7,7 @@
  *   - nothing logs it.
  * The built browser files are checked separately: tests/bundle/no-secrets.test.ts.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -71,7 +71,8 @@ describe("service role key: source rules", () => {
   });
 
   it("no secret is ever a NEXT_PUBLIC_ variable", () => {
-    const files = [...source.values(), readFileSync(path.join(ROOT, ".env.example"), "utf8")];
+    // the code, and the README's list of what goes in .env.local
+    const files = [...source.values(), readFileSync(path.join(ROOT, "README.md"), "utf8")];
     const names = new Set(files.flatMap((t) => [...t.matchAll(/NEXT_PUBLIC_[A-Z0-9_]+/g)].map((m) => m[0])));
     for (const n of names) expect(n, n).not.toMatch(/SERVICE|SECRET|DB_URL|PASSWORD|RESEND|CRON|PRIVATE/);
   });
@@ -86,10 +87,11 @@ describe("service role key: source rules", () => {
     }
   });
 
-  it(".env.local is git-ignored and .env.example holds no real key", () => {
-    expect(readFileSync(path.join(ROOT, ".gitignore"), "utf8")).toMatch(/^\.env\*\.local$/m);
-    const example = readFileSync(path.join(ROOT, ".env.example"), "utf8");
-    expect(example).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}\.eyJ/); // a JWT
-    expect(example).not.toMatch(/sb_secret_[A-Za-z0-9]/);
+  it("every .env file is git-ignored (no example file either), and the README's list holds no real key", () => {
+    expect(readFileSync(path.join(ROOT, ".gitignore"), "utf8")).toMatch(/^\.env\*$/m);
+    expect(existsSync(path.join(ROOT, ".env.example"))).toBe(false);
+    const readme = readFileSync(path.join(ROOT, "README.md"), "utf8");
+    expect(readme).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}\.eyJ/); // a JWT
+    expect(readme).not.toMatch(/sb_(secret|publishable)_[A-Za-z0-9]/);
   });
 });

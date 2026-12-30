@@ -37,8 +37,24 @@ You need Node.js 20.9 or newer.
 
 ### 1.2 Connect the app
 
+Make a file called `.env.local` in the project folder with the values below (one `NAME=value` per line). Git ignores it, so it never goes to GitHub. Never paste it into a chat.
+
+| Name | Where it comes from |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → Data API (the project URL) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API Keys: the "anon" / "publishable" key |
+| `SUPABASE_SERVICE_ROLE_KEY` | The same page: the "service_role" / "secret" key. Server and local scripts only |
+| `SUPABASE_DB_URL` | Supabase → Connect → Session pooler → URI, with your database password. Local scripts only, never on Vercel |
+| `JOBS_DB_URL` | The same address with the `finapt_jobs` login (section 5, Daily jobs) |
+| `APP_URL` | `http://localhost:3000` on your computer; the live address on Vercel |
+| `EMAIL_LIVE` | `false` until real emails should go out (section 4) |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Only for real emails (section 4) |
+| `CRON_SECRET` | Any long random text (at least 16 characters) |
+| `ASSISTANT_API_KEY`, `ASSISTANT_MODEL` | Optional: Claude in the assistant (section 6) |
+| `OLLAMA_URL`, `OLLAMA_MODEL`, `OLLAMA_EMBED_MODEL` | Optional: a model on your own computer (section 6) |
+| `FINAPT_BACKUP_DIR` | Optional: where `npm run backup` saves (empty = Documents\FinApt backups) |
+
 ```bash
-cp .env.example .env.local      # then fill it in: URL, anon key, service-role key, Session pooler connection string
 npm install
 npm run db:push                 # creates all tables, security rules and reference data
 npm run create-admin            # creates the first Admin login (asks for email, name, password)
